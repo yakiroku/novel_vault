@@ -3,7 +3,7 @@ on:
   push:
   workflow_dispatch:
   schedule:
-    - cron: "0 19 * * *"  # UTCで午前7時に実行 (定期実行4時)
+    - cron: "0 15 * * *"  #  (定期実行)
 
 jobs:
   build:
