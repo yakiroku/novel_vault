@@ -3,7 +3,7 @@ on:
   push:
   workflow_dispatch:
   schedule:
-    - cron: "0 15 * * *"  #  (定期実行)
+    - cron: "0 3,15 * * *"  # 定期実行
 
 jobs:
   build:
