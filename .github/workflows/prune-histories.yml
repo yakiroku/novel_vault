@@ -39,7 +39,7 @@ jobs:
 
     steps:
       - name: Disable run_script during prune
-        run: gh workflow disable main.yml
+        run: gh workflow disable main.yml --repo ${{ github.repository }}
 
       - uses: actions/checkout@v4
 
@@ -78,4 +78,4 @@ jobs:
 
       - name: Re-enable run_script
         if: always()
-        run: gh workflow enable main.yml
+        run: gh workflow enable main.yml --repo ${{ github.repository }}
