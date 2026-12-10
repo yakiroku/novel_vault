@@ -7,13 +7,9 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <header class="site-header">
-        <h1>小説検索</h1>
-        <nav aria-label="その他の機能">
-            <a href="/pdf_upload">PDFを登録</a>
-            <a href="/excluded_novels">除外した小説一覧</a>
-        </nav>
-    </header>
+    {% set menu_page = "search" %}
+    {% include "_header.html" %}
+    <h1 class="page-title">小説検索</h1>
 
     <search>
     {% if novel_id %}

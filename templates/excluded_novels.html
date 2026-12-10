@@ -7,13 +7,9 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <header class="site-header">
-        <h1>除外した小説一覧</h1>
-        <nav aria-label="その他の機能">
-            <a href="/">小説検索</a>
-            <a href="/pdf_upload">PDFを登録</a>
-        </nav>
-    </header>
+    {% set menu_page = "excluded_novels" %}
+    {% include "_header.html" %}
+    <h1 class="page-title">除外した小説一覧</h1>
 
     <search>
         <form class="search-form" action="/excluded_novels" method="get" aria-labelledby="excluded-search-heading">

@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <title>PDF登録</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <style>
         .field {
             margin-block-end: 1.5rem;
@@ -54,8 +55,9 @@
     </style>
 </head>
 <body>
-    <h1>PDFを読み込んで小説を登録</h1>
-    <p><a href="/">小説検索へ戻る</a></p>
+    {% set menu_page = "pdf_upload" %}
+    {% include "_header.html" %}
+    <h1 class="page-title">PDFを読み込んで小説を登録</h1>
 
     {% if error %}
         <div class="alert" role="alert" tabindex="-1" id="form-error">

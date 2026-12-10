@@ -1,0 +1,10 @@
+<header class="site-header">
+    <p class="site-title"><a href="/">novel_vault</a></p>
+    <nav aria-label="メインメニュー">
+        <ul class="site-menu">
+            <li><a href="/" {% if menu_page == "search" %}aria-current="page"{% endif %}>小説検索</a></li>
+            <li><a href="/pdf_upload" {% if menu_page == "pdf_upload" %}aria-current="page"{% endif %}>PDFを登録</a></li>
+            <li><a href="/excluded_novels" {% if menu_page == "excluded_novels" %}aria-current="page"{% endif %}>除外した小説一覧</a></li>
+        </ul>
+    </nav>
+</header>
