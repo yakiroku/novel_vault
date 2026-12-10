@@ -107,6 +107,12 @@ def search():
     ]
     if not selected_targets:
         selected_targets = ["body"]
+    if novel_id_filter:
+        # 専用ページでは小説タイトル・著者名の対象とタグ絞り込みは使わない
+        selected_targets = [
+            t for t in selected_targets if t in ("body", "chapter_title")
+        ] or ["body"]
+        tag_names_filter = []
 
     search_results = []
     total_pages = 0
