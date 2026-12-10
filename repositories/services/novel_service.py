@@ -30,20 +30,17 @@ class NovelService:
             return novel
 
     def upsert_novel_list(self, novel_list: list[NovelSummary]):
-        # 既存の小説リストを一括取得
-        existing_novels = self.session.query(NovelModel).all()
-
-        # source_url をキーとする辞書を作成（高速な検索のため）
-        existing_novels_map = {novel.source_url: novel for novel in existing_novels}
+        # 既存の小説のsource_urlだけを一括取得（全カラムの読み込みは不要）
+        existing_source_urls = {url for (url,) in self.session.query(NovelModel.source_url).all()}
 
         # 入力リストを処理
         for novel in novel_list:
             # すでに存在している場合はスキップ
-            if novel.source_url in existing_novels_map:
+            if novel.source_url in existing_source_urls:
                 continue
 
             # 存在しない場合は新規挿入
-            novel_model = self.query.insert(
+            self.query.insert(
                 title=novel.title,
                 author="",
                 description="",
@@ -53,8 +50,8 @@ class NovelService:
                 site=novel.site.value,
             )
 
-            # 新規挿入した小説を辞書に追加
-            existing_novels_map[novel.source_url] = novel_model
+            # 新規挿入した小説のURLを集合に追加
+            existing_source_urls.add(novel.source_url)
 
     def get_check_novel_list(self) -> list[NovelModel]:
         return self.query.get_check_novel_list()
