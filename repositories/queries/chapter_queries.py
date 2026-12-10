@@ -1,6 +1,7 @@
 from datetime import datetime
 import re
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from models.chapter_history_model import ChapterHistoryModel
 from models.chapter_model import ChapterModel
@@ -23,7 +24,26 @@ class ChapterQueries:
         paragragh_service = ParagraphService(session=self.session)
 
         chapter = self.get_chapter_by_source_url(source_url)
-        if chapter:
+        is_new = False
+        if chapter is None:
+            try:
+                # セーブポイント内で挿入し、重複エラー時は登録済みの章を更新扱いに切り替える
+                with self.session.begin_nested():
+                    chapter = ChapterModel(
+                        novel_id=novel_id,
+                        title=title,
+                        source_url=source_url,
+                        posted_at=posted_at,
+                    )
+                    self.session.add(chapter)
+                    self.session.flush()
+                is_new = True
+            except IntegrityError:
+                chapter = self.get_chapter_by_source_url(source_url)
+                if chapter is None:
+                    raise
+
+        if not is_new:
             history = ChapterHistoryModel(
                 chapter_id=chapter.id,
                 title=chapter.title,
@@ -38,17 +58,6 @@ class ChapterQueries:
             chapter.posted_at = posted_at
 
             paragragh_service.delete_by_chapter_id(chapter_id=chapter.id)
-
-        else:
-
-            chapter = ChapterModel(
-                novel_id=novel_id,
-                title=title,
-                source_url=source_url,
-                posted_at=posted_at,
-            )
-            self.session.add(chapter)
-            self.session.flush()
 
         # 章のテキストを50文字ごとに分割してParagraphModelに格納
         text_splitter = RecursiveCharacterTextSplitter(

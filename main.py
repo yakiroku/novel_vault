@@ -89,78 +89,98 @@ def main():
         excluded_tags = excluded_tag_service.get_all()
 
         for novel_index, novel in enumerate(novel_list, start=1):
-            scraper = ScraperFactory.create_scraper(novel)
-            novel_metadata = scraper.fetch_novel_metadata()
-            if novel_metadata is None:
-                novel_service.delete_novel(novel.id)
-                logger.info(f"({novel_index}/{len(novel_list)}) 小説 {novel.title} を除外します。")
-                continue
-            if excluded_tags is not None:
-                excluded_flg = False
-                for excluded_tag in excluded_tags:
-                    # excluded_tag.nameがnovel_metadata.tagsのどれかに部分一致する場合
-                    for tag in novel_metadata.tags:
-                        if excluded_tag.name in tag:
-                            # 部分一致した場合にログを出力
-                            novel_service.exclude_novel(novel.id)
-                            logger.info(
-                                f"({novel_index}/{len(novel_list)}) 小説 {novel.title} のタグ '{tag}' が除外タグ '{excluded_tag.name}' と部分一致しました。"
-                            )
-                            # 小説の処理をスキップして次の小説に進む
-                            excluded_flg = True
-                            break
-
-                if excluded_flg == True:
+            # 小説単位で例外を隔離する
+            try:
+                scraper = ScraperFactory.create_scraper(novel)
+                novel_metadata = scraper.fetch_novel_metadata()
+                if novel_metadata is None:
+                    novel_service.delete_novel(novel.id)
+                    logger.info(f"({novel_index}/{len(novel_list)}) 小説 {novel.title} を除外します。")
                     continue
+                if excluded_tags is not None:
+                    excluded_flg = False
+                    for excluded_tag in excluded_tags:
+                        # excluded_tag.nameがnovel_metadata.tagsのどれかに部分一致する場合
+                        for tag in novel_metadata.tags:
+                            if excluded_tag.name in tag:
+                                # 部分一致した場合にログを出力
+                                novel_service.exclude_novel(novel.id)
+                                logger.info(
+                                    f"({novel_index}/{len(novel_list)}) 小説 {novel.title} のタグ '{tag}' が除外タグ '{excluded_tag.name}' と部分一致しました。"
+                                )
+                                # 小説の処理をスキップして次の小説に進む
+                                excluded_flg = True
+                                break
 
-            if novel.completed != novel_metadata.completed:
-                novel_service.update_completed(novel.source_url, novel_metadata.completed)
+                    if excluded_flg == True:
+                        continue
+
+                if novel.completed != novel_metadata.completed:
+                    novel_service.update_completed(novel.source_url, novel_metadata.completed)
+                    logger.info(
+                        f"({novel_index}/{len(novel_list)}) 小説 {novel.title} の完了状態を{novel_metadata.completed}に更新しました。"
+                    )
+
+                if novel.last_posted_at.astimezone(LOCAL_TZ) >= novel_metadata.last_posted_at:
+                    logger.info(
+                        f"({novel_index}/{len(novel_list)}) {novel.title}は未更新のためスキップします。"
+                    )
+                    continue
+                novel_service.update(novel.source_url, novel_metadata)
                 logger.info(
-                    f"({novel_index}/{len(novel_list)}) 小説 {novel.title} の完了状態を{novel_metadata.completed}に更新しました。"
+                    f"({novel_index}/{len(novel_list)}) 小説 {novel.title} のメタデータを更新しました。"
                 )
 
-            if novel.last_posted_at.astimezone(LOCAL_TZ) >= novel_metadata.last_posted_at:
-                logger.info(
-                    f"({novel_index}/{len(novel_list)}) {novel.title}は未更新のためスキップします。"
-                )
-                continue
-            novel_service.update(novel.source_url, novel_metadata)
-            logger.info(
-                f"({novel_index}/{len(novel_list)}) 小説 {novel.title} のメタデータを更新しました。"
-            )
+                logger.info(f"小説 {novel.title} の章を処理中...")
+                chapter_list = scraper.fetch_chapter_list(novel_metadata)
+                # 章リストに同じURLが重複して含まれることがあるため、初出だけを残す
+                seen_chapter_urls: set[str] = set()
+                unique_chapter_list = []
+                for chapter in chapter_list:
+                    if chapter.source_url not in seen_chapter_urls:
+                        seen_chapter_urls.add(chapter.source_url)
+                        unique_chapter_list.append(chapter)
+                if len(unique_chapter_list) != len(chapter_list):
+                    logger.info(
+                        f"小説 {novel.title} の章リストから重複したURL {len(chapter_list) - len(unique_chapter_list)} 件を除去しました。"
+                    )
+                chapter_list = unique_chapter_list
+                logger.info(f"小説 {novel.title} で {len(chapter_list)} 件の章が見つかりました。")
+                chapter_model_list = chapter_service.get_novel_by_id(novel.id)
+                if chapter_model_list is None:
+                    chapter_model_list = []
 
-            logger.info(f"小説 {novel.title} の章を処理中...")
-            chapter_list = scraper.fetch_chapter_list(novel_metadata)
-            logger.info(f"小説 {novel.title} で {len(chapter_list)} 件の章が見つかりました。")
-            chapter_model_list = chapter_service.get_novel_by_id(novel.id)
-            if chapter_model_list is None:
-                chapter_model_list = []
-
-            for chapter_index, chapter in enumerate(chapter_list, start=1):
-                # logger.info(f"  ({chapter_index}/{len(chapter_list)}) 章 {chapter.title} を処理中...")
-                # chapter_model_listからchapter_ref_idが一致するものを探す
-                chapter_model = next(
-                    (
+                for chapter_index, chapter in enumerate(chapter_list, start=1):
+                    # logger.info(f"  ({chapter_index}/{len(chapter_list)}) 章 {chapter.title} を処理中...")
+                    # chapter_model_listからchapter_ref_idが一致するものを探す
+                    chapter_model = next(
+                        (
+                            chapter_model
+                            for chapter_model in chapter_model_list
+                            if chapter_model.source_url == chapter.source_url
+                        ),
+                        None,
+                    )
+                    if (
                         chapter_model
-                        for chapter_model in chapter_model_list
-                        if chapter_model.source_url == chapter.source_url
-                    ),
-                    None,
+                        and chapter_model.posted_at.astimezone(LOCAL_TZ) >= chapter.posted_at
+                    ):
+                        # logger.info(f"未更新のためスキップします。")
+                        continue
+                    chapter_content = scraper.fetch_chapter_content(chapter.source_url)
+                    chapter_service.upsert(
+                        novel_id=novel.id, chapter=chapter, chapter_content=chapter_content
+                    )
+                    logger.info(
+                        f"({novel_index}/{len(novel_list)}):({chapter_index}/{len(chapter_list)}) {chapter.title} をデータベースにアップサートしました。"
+                    )
+                session.commit()
+            except Exception:
+                session.rollback()
+                logger.exception(
+                    f"({novel_index}/{len(novel_list)}) 小説 {novel.title} の処理でエラーが発生したためスキップします。"
                 )
-                if (
-                    chapter_model
-                    and chapter_model.posted_at.astimezone(LOCAL_TZ) >= chapter.posted_at
-                ):
-                    # logger.info(f"未更新のためスキップします。")
-                    continue
-                chapter_content = scraper.fetch_chapter_content(chapter.source_url)
-                chapter_service.upsert(
-                    novel_id=novel.id, chapter=chapter, chapter_content=chapter_content
-                )
-                logger.info(
-                    f"({novel_index}/{len(novel_list)}):({chapter_index}/{len(chapter_list)}) {chapter.title} をデータベースにアップサートしました。"
-                )
-            session.commit()
+                continue
 
     logger.info("すべての処理が完了しました。")
 
