@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: "0 3,18 * * *"  # 定期実行
 
+# 実行を直列化する
+# 
+concurrency:
+  group: run-script
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest

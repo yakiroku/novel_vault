@@ -3,15 +3,98 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ chapter.title }}</title>
+    <title>{{ chapter.title if chapter else "章が見つかりません" }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script>
+        // 読書設定を描画前に適用してちらつきを防ぐ
+        try {
+            const family = localStorage.getItem("novel-vault:reader-font-family");
+            if (family) document.documentElement.dataset.readerFont = family;
+            const size = localStorage.getItem("novel-vault:reader-font-size");
+            if (size) document.documentElement.dataset.readerSize = size;
+        } catch {}
+    </script>
 </head>
 <body>
-    <h1>{{ chapter.title }}</h1>
-    <p><strong>投稿日時:</strong> {{ chapter.posted_at }}</p>
-    <p><strong>ソースURL:</strong> <a href="{{ chapter.source_url }}" target="_blank">{{ chapter.source_url }}</a></p>
-    <div>
-        <h2>コンテンツ</h2>
-        <pre>{{ chapter.content }}</pre>
-    </div>
+    {% set menu_page = "chapter" %}
+    {% include "_header.html" %}
+
+    {% if chapter %}
+        <p class="back-row"><a class="back-button" id="back-link" href="/">← 前の画面に戻る</a></p>
+        <article class="novel-card">
+            <div class="reader-controls">
+                <div class="reader-control">
+                    <label for="reader-font">フォント</label>
+                    <select id="reader-font">
+                        <option value="sans">ゴシック</option>
+                        <option value="mincho">明朝</option>
+                    </select>
+                </div>
+                <div class="reader-control">
+                    <span class="reader-control-label" id="reader-size-label">フォントサイズ</span>
+                    <div class="size-buttons" role="group" aria-labelledby="reader-size-label">
+                        <button type="button" data-size="small" aria-pressed="false">小</button>
+                        <button type="button" data-size="medium" aria-pressed="true">中</button>
+                        <button type="button" data-size="large" aria-pressed="false">大</button>
+                    </div>
+                </div>
+            </div>
+            <h1 class="page-title">{{ chapter.title }}</h1>
+            <div class="novel-body">
+                {% for paragraph in paragraphs %}
+                    <p>{{ paragraph }}</p>
+                {% endfor %}
+            </div>
+            <footer class="novel-meta">
+                <p class="meta">投稿日時: {{ chapter.posted_at }}</p>
+                {% if chapter.source_url[:4] == "http" %}
+                    <p class="meta">元のサイト: <a href="{{ chapter.source_url }}" target="_blank" rel="noopener">{{ chapter.source_url }}</a></p>
+                {% else %}
+                    <p class="meta">ソース: {{ chapter.source_url }}</p>
+                {% endif %}
+            </footer>
+        </article>
+    {% else %}
+        <p class="search-hint">章が見つかりませんでした。</p>
+    {% endif %}
+
+    <script>
+        const applyReaderSettings = () => {
+            const root = document.documentElement;
+            const familySelect = document.getElementById("reader-font");
+            if (familySelect) {
+                familySelect.value = root.dataset.readerFont || "sans";
+            }
+            const size = root.dataset.readerSize || "medium";
+            document.querySelectorAll(".size-buttons button").forEach((button) => {
+                button.setAttribute("aria-pressed", String(button.dataset.size === size));
+            });
+        };
+        document.getElementById("reader-font")?.addEventListener("change", (event) => {
+            document.documentElement.dataset.readerFont = event.target.value;
+            try {
+                localStorage.setItem("novel-vault:reader-font-family", event.target.value);
+            } catch {}
+            applyReaderSettings();
+        });
+        document.querySelectorAll(".size-buttons button").forEach((button) => {
+            button.addEventListener("click", () => {
+                document.documentElement.dataset.readerSize = button.dataset.size;
+                try {
+                    localStorage.setItem("novel-vault:reader-font-size", button.dataset.size);
+                } catch {}
+                applyReaderSettings();
+            });
+        });
+        applyReaderSettings();
+
+        // 前の画面（検索結果など）に戻る。履歴がなければリンク先（トップ）をそのまま使う
+        document.getElementById("back-link")?.addEventListener("click", (event) => {
+            if (window.history.length > 1) {
+                event.preventDefault();
+                window.history.back();
+            }
+        });
+    </script>
 </body>
 </html>

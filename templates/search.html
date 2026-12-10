@@ -2,85 +2,414 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>小説検索</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <h1>小説検索</h1>
+    {% set menu_page = "search" %}
+    {% include "_header.html" %}
+    <h1 class="page-title">小説検索</h1>
+
+    <search>
     {% if novel_id %}
-        <form action="/search" method="get">
+        <form class="search-form" action="/search" method="get" aria-labelledby="search-heading">
             <input type="hidden" name="novel_id" value="{{ novel_id }}">
     {% else %}
-        <form action="/" method="get">
+        <form class="search-form" action="/" method="get" aria-labelledby="search-heading">
     {% endif %}
-        <!-- 検索ボックス -->
-        <input type="text" name="q" placeholder="検索キーワードを入力" value="{{ keyword }}">
-        
-        <!-- ソート選択 -->
-        <label for="sort">ソート順:</label>
-        <select name="sort" id="sort">
-            <option value="desc" {% if sort_order == "desc" %}selected{% endif %}>投稿日時（降順）</option>
-            <option value="asc" {% if sort_order == "asc" %}selected{% endif %}>投稿日時（昇順）</option>
-            <option value="id_asc" {% if sort_order == "id_asc" %}selected{% endif %}>ノベルID（昇順）</option>
-            <option value="random" {% if sort_order == "random" %}selected{% endif %}>ランダム</option>
-        </select>
-        
-        <button type="submit">検索</button>
+        <h2 id="search-heading" class="visually-hidden">検索条件</h2>
+        <div class="search-row">
+            <div class="field-grow">
+                <label for="q">キーワード</label>
+                <input type="search" id="q" name="q" placeholder="キーワードを入力" value="{{ keyword }}" aria-describedby="q-help">
+            </div>
+            <div>
+                <label for="sort">ソート順</label>
+                <select name="sort" id="sort">
+                    <option value="desc" {% if sort_order == "desc" %}selected{% endif %}>投稿日時（降順）</option>
+                    <option value="asc" {% if sort_order == "asc" %}selected{% endif %}>投稿日時（昇順）</option>
+                    <option value="id_asc" {% if sort_order == "id_asc" %}selected{% endif %}>ノベルID（昇順）</option>
+                    <option value="random" {% if sort_order == "random" %}selected{% endif %}>ランダム</option>
+                </select>
+            </div>
+            <button class="search-submit" type="submit">検索</button>
+        </div>
+        <span class="hint" id="q-help">チェックした検索対象のいずれかにキーワードが一致する結果を表示します。</span>
+
+        <div class="saved-searches" id="saved-searches">
+            <span class="targets-label" id="saved-searches-label">よく使う検索</span>
+            <ul class="chips" id="saved-search-list" aria-labelledby="saved-searches-label"></ul>
+            <p class="hint" id="saved-search-empty">キーワードやタグを入力して「現在の検索を保存」を押すと、ワンクリックで再検索できるようここに残ります。ふだん使うキーワードは自動で「よく使うキーワード」に並びます。</p>
+            <button type="button" class="save-search-button" id="save-current-search">現在の検索を保存</button>
+        </div>
+        <div class="frequent-keywords" id="frequent-keywords" hidden>
+            <span class="targets-label" id="frequent-keywords-label">よく使うキーワード</span>
+            <ul class="chips" id="frequent-keyword-list" aria-labelledby="frequent-keywords-label"></ul>
+        </div>
+
+        <fieldset>
+            <legend>詳細条件</legend>
+            <div class="targets">
+                <span class="targets-label" id="targets-label">検索対象</span>
+                <div role="group" aria-labelledby="targets-label">
+                    <label class="check-label"><input type="checkbox" id="target-body" name="targets" value="body" {% if "body" in selected_targets %}checked{% endif %}> 本文</label>
+                    <label class="check-label"><input type="checkbox" id="target-novel-title" name="targets" value="novel_title" {% if "novel_title" in selected_targets %}checked{% endif %}> 小説タイトル</label>
+                    <label class="check-label"><input type="checkbox" id="target-author" name="targets" value="author" {% if "author" in selected_targets %}checked{% endif %}> 著者名</label>
+                    <label class="check-label"><input type="checkbox" id="target-chapter-title" name="targets" value="chapter_title" {% if "chapter_title" in selected_targets %}checked{% endif %}> 章タイトル</label>
+                </div>
+                <span class="hint">チェックした項目から検索します。何も選ばない場合は本文のみで検索します。</span>
+            </div>
+            <label for="tags">タグで絞り込み</label>
+            <input type="text" id="tags" name="tags" value="{{ tags }}" aria-describedby="tags-help">
+            <span class="hint" id="tags-help">カンマ区切りで複数指定できます。指定したすべてのタグを含む小説に絞り込みます（未入力の場合は絞り込みなし）。タグ名の「#」付きでも入力できます。</span>
+            <ul class="tag-suggestions" id="tag-suggestions" hidden></ul>
+            <div class="popular-tags">
+                <span class="targets-label" id="popular-tags-label">よく使うタグ</span>
+                <ul class="chips" aria-labelledby="popular-tags-label">
+                    {% for tag_name in popular_tags %}
+                        {% if tag_name in tag_filter_list %}
+                            {% set merged_tags = tag_filter_list | reject("equalto", tag_name) | join(",") %}
+                        {% else %}
+                            {% set merged_tags = (tag_filter_list + [tag_name]) | join(",") %}
+                        {% endif %}
+                        <li>
+                            <a class="chip{% if tag_name in tag_filter_list %} chip-active{% endif %}" href="{{ ("/search?novel_id=" ~ novel_id ~ "&") if novel_id else "?" }}q={{ keyword | urlencode }}&tags={{ merged_tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}">{% if tag_name in tag_filter_list %}<span class="visually-hidden">（選択中）</span>{% endif %}{{ tag_name }}</a>
+                        </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </fieldset>
     </form>
+    </search>
 
-    <hr>
+    {% if novel_id %}
+        <p class="novel-filter-chip">
+            <span>小説：{{ novel_filter_title or ("ID: " ~ novel_id) }} で絞り込み中</span>
+            <a href="/?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}" aria-label="小説の絞り込みを外す">×</a>
+        </p>
+    {% endif %}
 
-    <!-- 検索結果 -->
     {% if results %}
-        <ul>
+        <div class="result-list">
             {% for result in results %}
-                <li>
-                    <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword }}">{{ result.title }}</a>
-                    </h2>
-                    <p>{{ result.tags }}</p>
-                    <p>著者: {{ result.author }}</p>
-                    <h3><a href="{{ result.source_url }}" target="_blank">{{ result.chapter }}</a></h3>
-                    <!-- Paragraphs -->
-                    <ul>
+                <article class="result-card" data-novel-id="{{ result.novel_id }}">
+                    <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}">{{ result.title }}</a></h2>
+                    <p class="meta">著者: {{ result.author }}</p>
+                    {% if result.tags %}
+                        <ul class="tags" aria-label="タグ">
+                            {% for tag_name in result.tags %}
+                                <li class="tag">{{ tag_name }}</li>
+                            {% endfor %}
+                        </ul>
+                    {% endif %}
+                    <h3><a href="/chapter/{{ result.id }}">{{ result.chapter }}</a></h3>
+                    <ul class="snippets">
                         {% for paragraph in result.paragraphs %}
-                            <li>
-                                <p>{{ paragraph.content }}</p> <!-- 概要表示（200文字に切り取る） -->
-                                <p>{{ paragraph.distance }}</p> <!-- 概要表示（200文字に切り取る） -->
-                            </li>
+                            <li><p>{{ paragraph.content }}</p></li>
                         {% endfor %}
                     </ul>
-                    <p>投稿日: {{ result.posted_at }}</p>
-                    <p><a href="/chapter/{{ result.id }}">章の詳細を見る</a></p>
-                    <!-- 除外ボタン -->
-                    <form action="/exclude" method="post">
-                        <input type="hidden" name="novel_id" value="{{ result.novel_id }}">
-                        <button type="submit">今後検索しない</button>
-                    </form>
-                </li>
+                    <p class="posted-at">投稿日: {{ result.posted_at }}</p>
+                    <footer class="result-actions">
+                        <p><a class="chapter-link-button" href="/chapter/{{ result.id }}">保存された本文を読む</a></p>
+                        <form class="exclude-form" action="/exclude" method="post" data-novel-title="{{ result.title }}">
+                            <input type="hidden" name="novel_id" value="{{ result.novel_id }}">
+                            <button class="exclude-button" type="submit">今後検索しない</button>
+                        </form>
+                    </footer>
+                </article>
             {% endfor %}
-        </ul>
+        </div>
+    {% elif keyword %}
+        <p class="no-results">該当する結果が見つかりませんでした。</p>
     {% else %}
-        <p>該当する結果が見つかりませんでした。</p>
+        <p class="search-hint">キーワードを入力して検索してください。タグを指定すると、タグを含む小説に絞り込めます。</p>
     {% endif %}
 
-    <!-- ページング -->
     {% if total_pages > 1 %}
-        <div>
+        {% set base_url = ("/search?novel_id=" ~ novel_id ~ "&") if novel_id else "?" %}
+        <nav class="pagination" aria-label="ページ送り">
+            <p class="total">全{{ total_results }}件中 {{ page_start }}〜{{ page_end }}件</p>
             {% if current_page > 1 %}
-                {% if novel_id %}
-                    <a href="/search?novel_id={{ novel_id }}&q={{ keyword }}&sort={{ sort_order }}&page={{ current_page - 1 }}">前のページ</a>
-                {% else %}
-                    <a href="?q={{ keyword }}&sort={{ sort_order }}&page={{ current_page - 1 }}">前のページ</a>
-                {% endif %}
+                <a class="page-link" href="{{ base_url }}q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&page={{ current_page - 1 }}">前のページ</a>
             {% endif %}
-            <span>ページ {{ current_page }} / {{ total_pages }}</span>
+            {% for item in page_numbers %}
+                {% if item is none %}
+                    <span class="ellipsis" aria-hidden="true">…</span>
+                {% elif item == current_page %}
+                    <span class="current" aria-current="page">{{ item }}</span>
+                {% else %}
+                    <a class="page-link" href="{{ base_url }}q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&page={{ item }}">{{ item }}</a>
+                {% endif %}
+            {% endfor %}
             {% if current_page < total_pages %}
-                {% if novel_id %}
-                    <a href="/search?novel_id={{ novel_id }}&q={{ keyword }}&sort={{ sort_order }}&page={{ current_page + 1 }}">次のページ</a>
-                {% else %}
-                    <a href="?q={{ keyword }}&sort={{ sort_order }}&page={{ current_page + 1 }}">次のページ</a>
-                {% endif %}
+                <a class="page-link" href="{{ base_url }}q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&page={{ current_page + 1 }}">次のページ</a>
             {% endif %}
-        </div>
+            <form class="page-jump" action="{{ '/search' if novel_id else '/' }}" method="get">
+                {% if novel_id %}
+                    <input type="hidden" name="novel_id" value="{{ novel_id }}">
+                {% endif %}
+                <input type="hidden" name="q" value="{{ keyword }}">
+                <input type="hidden" name="tags" value="{{ tags }}">
+                {% for t in selected_targets %}
+                    <input type="hidden" name="targets" value="{{ t }}">
+                {% endfor %}
+                <input type="hidden" name="sort" value="{{ sort_order }}">
+                <label for="page-number">ページ</label>
+                <input type="number" id="page-number" name="page" min="1" max="{{ total_pages }}" value="{{ current_page }}" inputmode="numeric">
+                <span>／ {{ total_pages }}</span>
+                <button type="submit">移動</button>
+            </form>
+        </nav>
     {% endif %}
+    <dialog id="exclude-dialog" aria-labelledby="exclude-dialog-title">
+        <h2 id="exclude-dialog-title">この小説を今後検索しないようにしますか？</h2>
+        <p id="exclude-dialog-novel-title"></p>
+        <p>除外すると検索結果に表示されなくなります。除外した小説一覧からいつでも解除できます。</p>
+        <form method="dialog" class="dialog-actions">
+            <button type="submit" value="cancel" class="dialog-button" autofocus>キャンセル</button>
+            <button type="submit" value="confirm" class="dialog-button dialog-confirm">除外する</button>
+        </form>
+    </dialog>
+
+    <script>
+        // よく使う検索（現在の検索条件をブラウザに保存してワンクリックで再検索する）
+        const STORAGE_KEY = "novel-vault:saved-searches";
+        const loadSavedSearches = () => {
+            try {
+                return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+            } catch {
+                return [];
+            }
+        };
+        const persistSavedSearches = (list) => {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+            } catch {
+                // 保存できない環境では何もしない
+            }
+        };
+        const renderSavedSearches = () => {
+            const listElement = document.getElementById("saved-search-list");
+            const saved = loadSavedSearches();
+            listElement.replaceChildren();
+            document.getElementById("saved-search-empty").hidden = saved.length > 0;
+            saved.forEach((preset, index) => {
+                const item = document.createElement("li");
+                item.className = "chip-item";
+                const link = document.createElement("a");
+                link.className = "chip";
+                link.href = preset.url;
+                link.textContent = preset.name;
+                const remove = document.createElement("button");
+                remove.type = "button";
+                remove.className = "chip-delete";
+                remove.textContent = "×";
+                remove.setAttribute("aria-label", `${preset.name} を削除`);
+                remove.addEventListener("click", () => {
+                    const next = loadSavedSearches();
+                    next.splice(index, 1);
+                    persistSavedSearches(next);
+                    renderSavedSearches();
+                });
+                item.append(link, remove);
+                listElement.append(item);
+            });
+        };
+        document.getElementById("save-current-search").addEventListener("click", () => {
+            const keyword = document.getElementById("q").value.trim();
+            const tags = document.getElementById("tags").value.trim();
+            if (!keyword && !tags) {
+                alert("キーワードかタグを入力してから保存してください。");
+                return;
+            }
+            const params = new URLSearchParams();
+            const novelId = document.querySelector('input[name="novel_id"]');
+            if (novelId) params.set("novel_id", novelId.value);
+            params.set("q", keyword);
+            params.set("tags", tags);
+            document.querySelectorAll('input[name="targets"]:checked').forEach((input) => {
+                params.append("targets", input.value);
+            });
+            params.set("sort", document.getElementById("sort").value);
+            const url = `${location.pathname}?${params.toString()}`;
+            const saved = loadSavedSearches();
+            if (saved.some((preset) => preset.url === url)) return;
+            saved.push({ name: keyword || tags, url });
+            persistSavedSearches(saved);
+            renderSavedSearches();
+        });
+        renderSavedSearches();
+
+        // タグ候補（入力中の単語に一致するタグをAPIから取得して表示する）
+        const tagInput = document.getElementById("tags");
+        const suggestions = document.getElementById("tag-suggestions");
+        let suggestionTimer = null;
+        const appendTag = (tag) => {
+            const value = tagInput.value;
+            const separatorIndex = Math.max(value.lastIndexOf(","), value.lastIndexOf("、"));
+            const prefix = separatorIndex >= 0 ? value.slice(0, separatorIndex + 1) : "";
+            tagInput.value = `${prefix}${tag}`;
+        };
+        const renderSuggestions = (tags) => {
+            suggestions.replaceChildren();
+            if (tags.length === 0) {
+                suggestions.hidden = true;
+                return;
+            }
+            tags.forEach((tag) => {
+                const item = document.createElement("li");
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = "tag-suggestion";
+                button.textContent = tag;
+                button.addEventListener("pointerdown", (event) => event.preventDefault());
+                button.addEventListener("click", () => {
+                    appendTag(tag);
+                    suggestions.hidden = true;
+                    tagInput.focus();
+                });
+                item.append(button);
+                suggestions.append(item);
+            });
+            suggestions.hidden = false;
+        };
+        tagInput.addEventListener("input", () => {
+            clearTimeout(suggestionTimer);
+            const token = tagInput.value.split(/[,、]/).pop().trim();
+            suggestionTimer = setTimeout(async () => {
+                try {
+                    const response = await fetch(`/api/tags?q=${encodeURIComponent(token)}`);
+                    const data = await response.json();
+                    renderSuggestions(data.tags || []);
+                } catch {
+                    suggestions.hidden = true;
+                }
+            }, 200);
+        });
+        document.addEventListener("click", (event) => {
+            if (!suggestions.contains(event.target) && event.target !== tagInput) {
+                suggestions.hidden = true;
+            }
+        });
+        // 「今後検索しない」確認ダイアログと画面遷移なしの除外
+        const excludeDialog = document.getElementById("exclude-dialog");
+        const excludeDialogTitle = document.getElementById("exclude-dialog-novel-title");
+        let pendingExcludeForm = null;
+        document.querySelectorAll(".exclude-form").forEach((form) => {
+            form.addEventListener("submit", (event) => {
+                event.preventDefault();
+                pendingExcludeForm = form;
+                excludeDialogTitle.textContent = form.dataset.novelTitle || "";
+                excludeDialog.showModal();
+            });
+        });
+        excludeDialog.addEventListener("close", async () => {
+            const confirmed = excludeDialog.returnValue === "confirm";
+            excludeDialog.returnValue = "";
+            const form = pendingExcludeForm;
+            pendingExcludeForm = null;
+            if (!confirmed || !form) return;
+            const novelId = form.querySelector('input[name="novel_id"]').value;
+            try {
+                const response = await fetch(form.action, {
+                    method: "POST",
+                    body: new FormData(form),
+                    headers: { "X-Requested-With": "XMLHttpRequest" },
+                });
+                if (!response.ok) throw new Error(`exclude failed: ${response.status}`);
+                document
+                    .querySelectorAll(`.result-card[data-novel-id="${novelId}"]`)
+                    .forEach((card) => card.remove());
+                const list = document.querySelector(".result-list");
+                if (list && list.children.length === 0) {
+                    const message = document.createElement("p");
+                    message.className = "no-results";
+                    message.textContent = "該当する結果が見つかりませんでした。";
+                    list.replaceWith(message);
+                }
+            } catch {
+                alert("除外に失敗しました。");
+            }
+        });
+
+        // よく使うキーワード（検索したキーワードを数えて上位を表示する）
+        const KEYWORD_HISTORY_KEY = "novel-vault:keyword-history";
+        const MAX_KEYWORD_HISTORY = 50;
+        const loadKeywordHistory = () => {
+            try {
+                const parsed = JSON.parse(localStorage.getItem(KEYWORD_HISTORY_KEY));
+                return Array.isArray(parsed) ? parsed : [];
+            } catch {
+                return [];
+            }
+        };
+        const persistKeywordHistory = (list) => {
+            try {
+                localStorage.setItem(KEYWORD_HISTORY_KEY, JSON.stringify(list));
+            } catch {}
+        };
+        const recordKeyword = (keyword) => {
+            const trimmed = keyword.trim();
+            if (!trimmed) return;
+            const history = loadKeywordHistory();
+            const existing = history.find((entry) => entry.keyword === trimmed);
+            if (existing) {
+                existing.count += 1;
+                existing.lastUsed = Date.now();
+            } else {
+                history.push({ keyword: trimmed, count: 1, lastUsed: Date.now() });
+            }
+            history.sort((a, b) => b.count - a.count || b.lastUsed - a.lastUsed);
+            persistKeywordHistory(history.slice(0, MAX_KEYWORD_HISTORY));
+        };
+        const buildSearchUrl = (keyword) => {
+            const params = new URLSearchParams();
+            const novelId = document.querySelector('input[name="novel_id"]');
+            if (novelId) params.set("novel_id", novelId.value);
+            params.set("q", keyword);
+            params.set("tags", document.getElementById("tags").value);
+            document.querySelectorAll('input[name="targets"]:checked').forEach((input) => {
+                params.append("targets", input.value);
+            });
+            params.set("sort", document.getElementById("sort").value);
+            return `${location.pathname}?${params.toString()}`;
+        };
+        const renderFrequentKeywords = () => {
+            const wrapper = document.getElementById("frequent-keywords");
+            const listElement = document.getElementById("frequent-keyword-list");
+            const top = loadKeywordHistory()
+                .sort((a, b) => b.count - a.count || b.lastUsed - a.lastUsed)
+                .slice(0, 8);
+            listElement.replaceChildren();
+            wrapper.hidden = top.length === 0;
+            top.forEach((entry) => {
+                const item = document.createElement("li");
+                item.className = "chip-item";
+                const link = document.createElement("a");
+                link.className = "chip";
+                link.href = buildSearchUrl(entry.keyword);
+                link.textContent = entry.keyword;
+                link.addEventListener("click", () => recordKeyword(entry.keyword));
+                const remove = document.createElement("button");
+                remove.type = "button";
+                remove.className = "chip-delete";
+                remove.textContent = "×";
+                remove.setAttribute("aria-label", `${entry.keyword} を削除`);
+                remove.addEventListener("click", () => {
+                    persistKeywordHistory(
+                        loadKeywordHistory().filter((e) => e.keyword !== entry.keyword)
+                    );
+                    renderFrequentKeywords();
+                });
+                item.append(link, remove);
+                listElement.append(item);
+            });
+        };
+        document.querySelector("form.search-form")?.addEventListener("submit", () => {
+            recordKeyword(document.getElementById("q").value);
+        });
+        renderFrequentKeywords();
+    </script>
 </body>
 </html>

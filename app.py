@@ -1,7 +1,13 @@
+import json
 import re
+import tempfile
+import time
+import uuid
+from pathlib import Path
 from typing import Any
-from flask import Flask, redirect, request, render_template
-from sqlalchemy import and_, distinct, func, select, desc, asc
+from flask import Flask, jsonify, redirect, request, render_template
+from markupsafe import Markup, escape
+from sqlalchemy import distinct, func, or_, select, union, desc, asc
 from math import ceil
 from db.db_session_manager import DBSessionManager
 from models import ChapterModel
@@ -12,12 +18,76 @@ from models.tag_model import TagModel
 from repositories.services.chapter_service import ChapterService
 # from repositories.services.novel_favorite_service import NovelFavoriteService
 from repositories.services.novel_service import NovelService
+from repositories.services.pdf_import_service import PdfImportService
 
 # Flask アプリケーションの初期化a
 app = Flask(__name__)
 
+# PDFアップロードの上限サイズ（50MB）
+app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024
+
 # 1ページに表示する結果数
 RESULTS_PER_PAGE = 50
+
+
+def _pagination(current_page: int, total_pages: int, total_results: int, per_page: int):
+    """ページ番号ウィンドウ（前後2件＋先頭・最終、省略はNone）と表示範囲を返す"""
+    page_numbers: list[int | None] = []
+    if total_pages > 1:
+        window = {1, total_pages}
+        window.update(
+            range(
+                max(1, current_page - 2),
+                min(total_pages, current_page + 2) + 1,
+            )
+        )
+        previous = None
+        for number in sorted(window):
+            if previous is not None and number - previous > 1:
+                page_numbers.append(None)
+            page_numbers.append(number)
+            previous = number
+
+    page_start = (current_page - 1) * per_page + 1 if total_results else 0
+    page_end = min(current_page * per_page, total_results)
+    return page_numbers, page_start, page_end
+
+
+def _highlight(text: str, keyword: str) -> Markup | str:
+    """検索キーワードに一致する部分を <mark> で囲む（全体をエスケープしてから囲む）"""
+    if not keyword:
+        return text
+    pattern = re.compile(re.escape(keyword), re.IGNORECASE)
+    parts: list[str] = []
+    last = 0
+    for match in pattern.finditer(text):
+        parts.append(str(escape(text[last : match.start()])))
+        parts.append(f"<mark>{escape(match.group())}</mark>")
+        last = match.end()
+    parts.append(str(escape(text[last:])))
+    return Markup("".join(parts))
+
+
+@app.route("/api/tags")
+def api_tags():
+    """タグ候補をJSONで返す（入力中の文字列に一致するタグを利用数順に最大20件）"""
+    normalized = PdfImportService._normalize_tags(request.args.get("q", ""))
+    term = normalized[0] if normalized else ""
+    with DBSessionManager.session() as session:
+        stmt = (
+            select(TagModel.name)
+            .join(NovelTagModel, NovelTagModel.tag_id == TagModel.id)
+            .join(NovelModel, NovelModel.id == NovelTagModel.novel_id)
+            .filter(NovelModel.excluded == False)
+        )
+        if term:
+            stmt = stmt.filter(TagModel.name.like(f"%{term}%"))
+        tags = session.execute(
+            stmt.group_by(TagModel.name)
+            .order_by(desc(func.count(NovelTagModel.novel_id)), asc(TagModel.name))
+            .limit(20)
+        ).scalars().all()
+    return jsonify({"tags": tags})
 
 
 @app.route("/", methods=["GET", "POST"])
@@ -27,32 +97,103 @@ def search():
     sort_order = request.values.get("sort", "desc")
     page = int(request.values.get("page", 1))
     novel_id_filter = request.values.get("novel_id")
+    tags_filter_raw = request.values.get("tags", "")
+    tag_names_filter = PdfImportService._normalize_tags(tags_filter_raw)
+    # 検索対象（未選択の場合は本文のみをデフォルトにする）
+    selected_targets = [
+        t
+        for t in request.values.getlist("targets")
+        if t in ("body", "novel_title", "author", "chapter_title")
+    ]
+    if not selected_targets:
+        selected_targets = ["body"]
 
     search_results = []
     total_pages = 0
+    total_results = 0
+    novel_filter_title = None
 
-    if keyword:
-        with DBSessionManager.session() as session:
-            # --- タグ絞り込み用の設定 ---
-            tag_names = ["NTR", "寝取られ"]
+    with DBSessionManager.session() as session:
+        if novel_id_filter:
+            try:
+                novel_filter_title = session.execute(
+                    select(NovelModel.title).where(
+                        NovelModel.id == int(novel_id_filter)
+                    )
+                ).scalar_one_or_none()
+            except ValueError:
+                novel_filter_title = None
+        # よく使うタグ（除外されていない小説での利用数が多い順）
+        popular_tags = session.execute(
+            select(TagModel.name)
+            .join(NovelTagModel, NovelTagModel.tag_id == TagModel.id)
+            .join(NovelModel, NovelModel.id == NovelTagModel.novel_id)
+            .filter(NovelModel.excluded == False)
+            .group_by(TagModel.name)
+            .order_by(desc(func.count(NovelTagModel.novel_id)), asc(TagModel.name))
+            .limit(20)
+        ).scalars().all()
+
+        if keyword:
+            # キーワードが一致する章IDを集める。
+            # 本文一致とタイトル・著者・章タイトル一致を1つのクエリでOR結合すると
+            # 巨大なparagraphsとの結合が膨れ上がりTiDBのメモリ制限(8176)を超えるため、
+            # 選択された項目ごとに別々に求めてUNIONする
+            match_subqueries = []
+            if "body" in selected_targets:
+                match_subqueries.append(
+                    select(ParagraphModel.chapter_id.label("chapter_id"))
+                    .filter(ParagraphModel.content.like(f"%{keyword}%"))
+                    .distinct()
+                )
+
+            title_conditions = []
+            if "novel_title" in selected_targets:
+                title_conditions.append(NovelModel.title.like(f"%{keyword}%"))
+            if "author" in selected_targets:
+                title_conditions.append(NovelModel.author.like(f"%{keyword}%"))
+            if "chapter_title" in selected_targets:
+                title_conditions.append(ChapterModel.title.like(f"%{keyword}%"))
+            if title_conditions:
+                match_subqueries.append(
+                    select(ChapterModel.id.label("chapter_id"))
+                    .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
+                    .filter(or_(*title_conditions))
+                    .distinct()
+                )
+
+            if len(match_subqueries) == 1:
+                matched_chapter_ids = match_subqueries[0].subquery()
+            else:
+                matched_chapter_ids = union(*match_subqueries).subquery()
+
+            # タグ絞り込み（複数指定時はすべて含む小説に絞るAND条件）
+            tag_novel_subquery = None
+            if tag_names_filter:
+                tag_novel_subquery = (
+                    select(NovelModel.id)
+                    .join(NovelTagModel, NovelTagModel.novel_id == NovelModel.id)
+                    .join(TagModel, TagModel.id == NovelTagModel.tag_id)
+                    .filter(TagModel.name.in_(tag_names_filter))
+                    .group_by(NovelModel.id)
+                    .having(func.count(distinct(TagModel.name)) == len(tag_names_filter))
+                )
             # 1. ページネーション用の「総件数」を取得 (count)
             # 巨大なデータを取得しないので、ここは軽量です
             count_stmt = (
                 select(func.count(distinct(ChapterModel.id)))
+                .select_from(ChapterModel)
                 .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
-                .join(ParagraphModel, ParagraphModel.chapter_id == ChapterModel.id)
-                .join(NovelTagModel, NovelTagModel.novel_id == NovelModel.id) # タグ接続用
-                .join(TagModel, TagModel.id == NovelTagModel.tag_id)           # タグ接続用
-                .filter(
-                    and_(
-                        NovelModel.excluded == False,
-                        ParagraphModel.content.like(f"%{keyword}%"),
-                        TagModel.name.in_(tag_names)  # タグで絞り込み
-                    )
+                .join(
+                    matched_chapter_ids,
+                    matched_chapter_ids.c.chapter_id == ChapterModel.id,
                 )
+                .filter(NovelModel.excluded == False)
             )
             if novel_id_filter:
                 count_stmt = count_stmt.filter(ChapterModel.novel_id == int(novel_id_filter))
+            if tag_novel_subquery is not None:
+                count_stmt = count_stmt.filter(NovelModel.id.in_(tag_novel_subquery))
             
             total_results = session.execute(count_stmt).scalar()
             total_pages = ceil(total_results / RESULTS_PER_PAGE) # type: ignore
@@ -88,23 +229,21 @@ def search():
             id_stmt = (
                 select(*columns_to_select)
                 .distinct()
+                .select_from(ChapterModel)
                 .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
-                .join(ParagraphModel, ParagraphModel.chapter_id == ChapterModel.id)
-                .join(NovelTagModel, NovelTagModel.novel_id == NovelModel.id) # タグ接続
-                .join(TagModel, TagModel.id == NovelTagModel.tag_id)           # タグ接続
-                .filter(
-                    and_(
-                        NovelModel.excluded == False,
-                        ParagraphModel.content.like(f"%{keyword}%"),
-                        TagModel.name.in_(tag_names)  # タグで絞り込み
-                    )
+                .join(
+                    matched_chapter_ids,
+                    matched_chapter_ids.c.chapter_id == ChapterModel.id,
                 )
+                .filter(NovelModel.excluded == False)
                 .order_by(order_by)
                 .limit(RESULTS_PER_PAGE)
                 .offset(offset_val)
             )
             if novel_id_filter:
                 id_stmt = id_stmt.filter(ChapterModel.novel_id == int(novel_id_filter))
+            if tag_novel_subquery is not None:
+                id_stmt = id_stmt.filter(NovelModel.id.in_(tag_novel_subquery))
 
             # 取得時は ID だけが必要なので、r[0] で ID を取り出す（変更なし）
             target_ids = [r[0] for r in session.execute(id_stmt).all()]
@@ -124,19 +263,6 @@ def search():
                 
                 detail_results = session.execute(detail_stmt).all()
 
-                # タグ情報の取得 (対象のNovel IDに限定)
-                target_novel_ids = {novel.id for _, _, novel in detail_results}
-                tag_stmt = (
-                    select(NovelTagModel.novel_id, TagModel.name)
-                    .join(TagModel, TagModel.id == NovelTagModel.tag_id)
-                    .filter(NovelTagModel.novel_id.in_(target_novel_ids))
-                )
-                tags_results = session.execute(tag_stmt).fetchall()
-                
-                tags_by_novel = {}
-                for n_id, t_name in tags_results:
-                    tags_by_novel.setdefault(n_id, set()).add(t_name)
-
                 # 4. データのグルーピング
                 grouped_results = {}
                 for chapter, paragraph, novel in detail_results:
@@ -144,10 +270,65 @@ def search():
                         grouped_results[chapter.id] = {
                             "chapter": chapter,
                             "novel": novel,
-                            "tags": tags_by_novel.get(novel.id, set()),
+                            "tags": set(),
                             "paragraphs": [],
                         }
                     grouped_results[chapter.id]["paragraphs"].append({"content": paragraph.content})
+
+                # タイトル・著者・章タイトルだけにヒットした章は冒頭段落を抜粋として補う
+                missing_ids = [cid for cid in target_ids if cid not in grouped_results]
+                if missing_ids:
+                    first_paragraph_subquery = (
+                        select(
+                            ParagraphModel.chapter_id.label("chapter_id"),
+                            func.min(ParagraphModel.id).label("min_id"),
+                        )
+                        .filter(ParagraphModel.chapter_id.in_(missing_ids))
+                        .group_by(ParagraphModel.chapter_id)
+                        .subquery()
+                    )
+                    supplementary_stmt = (
+                        select(ChapterModel, ParagraphModel, NovelModel)
+                        .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
+                        .join(
+                            first_paragraph_subquery,
+                            first_paragraph_subquery.c.chapter_id == ChapterModel.id,
+                        )
+                        .join(
+                            ParagraphModel,
+                            ParagraphModel.id == first_paragraph_subquery.c.min_id,
+                        )
+                        .filter(ChapterModel.id.in_(missing_ids))
+                    )
+                    for chapter, paragraph, novel in session.execute(
+                        supplementary_stmt
+                    ).all():
+                        grouped_results[chapter.id] = {
+                            "chapter": chapter,
+                            "novel": novel,
+                            "tags": set(),
+                            "paragraphs": [{"content": paragraph.content}],
+                        }
+
+                # 並び順はID取得時（ソート順）のままに揃える
+                grouped_results = {
+                    cid: grouped_results[cid]
+                    for cid in target_ids
+                    if cid in grouped_results
+                }
+
+                # タグ情報の取得 (対象のNovel IDに限定)
+                target_novel_ids = {res["novel"].id for res in grouped_results.values()}
+                tag_stmt = (
+                    select(NovelTagModel.novel_id, TagModel.name)
+                    .join(TagModel, TagModel.id == NovelTagModel.tag_id)
+                    .filter(NovelTagModel.novel_id.in_(target_novel_ids))
+                )
+                tags_by_novel = {}
+                for n_id, t_name in session.execute(tag_stmt).fetchall():
+                    tags_by_novel.setdefault(n_id, set()).add(t_name)
+                for res in grouped_results.values():
+                    res["tags"] = tags_by_novel.get(res["novel"].id, set())
 
                 # 5. フロントエンド用データの整形 (サマリー抽出)
                 for res in grouped_results.values():
@@ -164,12 +345,13 @@ def search():
                             p["content"] = content[start:end].replace("\n", " ").strip()
                         else:
                             p["content"] = content[:200] # 万が一見つからない場合
+                        p["content"] = _highlight(p["content"], keyword)
 
                     search_results.append({
                         "novel_id": novel.id,
                         "title": novel.title,
                         "author": novel.author,
-                        "tags": ", ".join(res["tags"]),
+                        "tags": sorted(res["tags"]),
                         "chapter": chapter.title,
                         "paragraphs": res["paragraphs"],
                         "source_url": chapter.source_url,
@@ -177,6 +359,9 @@ def search():
                         "posted_at": chapter.posted_at.strftime("%Y-%m-%d %H:%M"),
                     })
 
+    page_numbers, page_start, page_end = _pagination(
+        page, total_pages, total_results, RESULTS_PER_PAGE
+    )
     return render_template(
         "search.html",
         results=search_results,
@@ -185,6 +370,15 @@ def search():
         current_page=page,
         total_pages=total_pages,
         novel_id=novel_id_filter,
+        novel_filter_title=novel_filter_title,
+        tags=tags_filter_raw,
+        tag_filter_list=tag_names_filter,
+        popular_tags=popular_tags,
+        selected_targets=selected_targets,
+        page_numbers=page_numbers,
+        page_start=page_start,
+        page_end=page_end,
+        total_results=total_results,
     )
 
 @app.route("/exclude", methods=["POST"])
@@ -195,8 +389,23 @@ def exclude_novel():
             novel_service = NovelService(session)
             novel_service.exclude_novel(int(novel_id))
 
+        # Ajax時はJSONを返し、画面遷移なしで結果を更新できるようにする
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return jsonify({"ok": True, "novel_id": int(novel_id)})
+
     # 元の検索結果ページにリダイレクト
-    return redirect(request.referrer)
+    return redirect(request.referrer or "/")
+
+@app.route("/restore_novel", methods=["POST"])
+def restore_novel():
+    novel_id = request.form.get("novel_id")
+    if novel_id is not None:
+        with DBSessionManager.auto_commit_session() as session:
+            novel_service = NovelService(session)
+            novel_service.restore_novel(int(novel_id))
+
+    # 除外一覧ページにリダイレクト
+    return redirect(request.referrer or "/excluded_novels")
 
 # @app.route("/novel_favorites", methods=["POST"])
 # def novel_favorites():
@@ -210,6 +419,23 @@ def exclude_novel():
 #     # 元の検索結果ページにリダイレクト
 #     return redirect(request.referrer)
 
+def _split_display_paragraphs(text: str) -> list[str]:
+    """
+    保存時の分割（500字チャンク）を戻し、元の改行で表示用の段落に分ける。
+
+    元のHTML抽出テキストでは意味的な段落が改行や全角スペースの連続で
+    区切られているため、改行と2文字以上の空白の連続で分割する。
+    行頭・行末の空白は取り除く（字下げはCSSで行う）。
+    """
+    paragraphs: list[str] = []
+    for line in text.splitlines():
+        for segment in re.split(r"[ \t　]{2,}", line):
+            segment = segment.strip()
+            if segment:
+                paragraphs.append(segment)
+    return paragraphs
+
+
 @app.route("/chapter/<int:id>", methods=["GET"])
 def show_chapter(id):
     app.logger.debug("chapter")
@@ -218,33 +444,237 @@ def show_chapter(id):
         chapter_service = ChapterService(session)
         chapter = chapter_service.get_by_id(id)
 
-    # 該当の章が見つからない場合は404エラーを返す
-    # if chapter is None:
-    #     abort(404)
-        if chapter is not None and chapter.paragraphs is not None:
-            chapter.content = break_text_by_punctuation(chapter.paragraphs)
-        # app.logger.debug(chapter.content)
+        paragraphs = (
+            _split_display_paragraphs(
+                "".join(paragraph.content for paragraph in chapter.paragraphs)
+            )
+            if chapter is not None and chapter.paragraphs is not None
+            else []
+        )
 
     # 取得した章をテンプレートに渡して表示
-    return render_template("chapter.html", chapter=chapter)
+    return render_template("chapter.html", chapter=chapter, paragraphs=paragraphs)
 
 @app.route("/excluded_novels")
 def excluded_novels():
     """
-    除外された小説一覧を表示する
+    除外された小説一覧を表示する（キーワード検索・ページング付き）
     """
+    keyword = request.values.get("q", "").strip()
+    page = int(request.values.get("page", 1))
+    offset_val = (page - 1) * RESULTS_PER_PAGE
+
     with DBSessionManager.session() as session:
         novel_service = NovelService(session)
-        novels = novel_service.excluded_novels()
-    return render_template("excluded_novels.html", novels=novels)
+        novels, total_results = novel_service.search_excluded_novels(
+            keyword, RESULTS_PER_PAGE, offset_val
+        )
 
-def break_text_by_punctuation(paragraphs: list[ParagraphModel]) -> str:
-    text = ""
-    for paragraph in paragraphs:
-        # 句読点（。や、）で文章を区切り、改行を挿入する
-        # ここでは「。」や「,」の後に改行を挿入する
-        text += re.sub(r"([。」])", r"\1\n", paragraph.content)
-    return text
+    total_pages = ceil(total_results / RESULTS_PER_PAGE)
+    page_numbers, page_start, page_end = _pagination(
+        page, total_pages, total_results, RESULTS_PER_PAGE
+    )
+    return render_template(
+        "excluded_novels.html",
+        novels=novels,
+        keyword=keyword,
+        current_page=page,
+        total_pages=total_pages,
+        page_numbers=page_numbers,
+        page_start=page_start,
+        page_end=page_end,
+        total_results=total_results,
+    )
+
+# PDFプレビュー用の一時保存（アップロードされたPDFを登録確定まで保持する）
+_PREVIEW_DIR = Path(tempfile.gettempdir()) / "novel_vault_pdf_previews"
+_PREVIEW_TTL_SECONDS = 3600
+_PREVIEW_TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _sweep_old_previews() -> None:
+    now = time.time()
+    try:
+        files = list(_PREVIEW_DIR.glob("*"))
+    except OSError:
+        return
+    for path in files:
+        try:
+            if now - path.stat().st_mtime > _PREVIEW_TTL_SECONDS:
+                path.unlink(missing_ok=True)
+        except OSError:
+            continue
+
+
+def _save_pdf_preview(pdf_bytes: bytes, filename: str) -> str:
+    _PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
+    _sweep_old_previews()
+    token = uuid.uuid4().hex
+    (_PREVIEW_DIR / f"{token}.pdf").write_bytes(pdf_bytes)
+    (_PREVIEW_DIR / f"{token}.json").write_text(
+        json.dumps({"filename": filename}), encoding="utf-8"
+    )
+    return token
+
+
+def _delete_pdf_preview(token: str) -> None:
+    if not _PREVIEW_TOKEN_RE.match(token):
+        return
+    for suffix in (".pdf", ".json"):
+        (_PREVIEW_DIR / f"{token}{suffix}").unlink(missing_ok=True)
+
+
+def _load_pdf_preview(token: str) -> tuple[bytes, str] | None:
+    if not _PREVIEW_TOKEN_RE.match(token):
+        return None
+    pdf_path = _PREVIEW_DIR / f"{token}.pdf"
+    meta_path = _PREVIEW_DIR / f"{token}.json"
+    if not pdf_path.exists() or not meta_path.exists():
+        return None
+    try:
+        filename = json.loads(meta_path.read_text(encoding="utf-8")).get("filename", "")
+        return pdf_path.read_bytes(), filename
+    except (OSError, ValueError):
+        return None
+
+
+def _render_pdf_upload(error=None, form=None, result=None, preview=None, status=200):
+    if form is None:
+        form = {
+            "title": "",
+            "author": "",
+            "description": "",
+            "tags": "",
+            "pages_per_chapter": "10",
+            "layout": "horizontal",
+        }
+    return (
+        render_template(
+            "pdf_upload.html", error=error, form=form, result=result, preview=preview
+        ),
+        status,
+    )
+
+
+@app.errorhandler(413)
+def handle_pdf_too_large(error):
+    return _render_pdf_upload(
+        error="ファイルサイズが大きすぎます（上限50MB）。", status=413
+    )
+
+
+@app.route("/pdf_upload", methods=["GET", "POST"])
+def pdf_upload():
+    if request.method == "GET":
+        return _render_pdf_upload()
+
+    form = {
+        "title": request.form.get("title", ""),
+        "author": request.form.get("author", ""),
+        "description": request.form.get("description", ""),
+        "tags": request.form.get("tags", ""),
+        "pages_per_chapter": request.form.get("pages_per_chapter", "10"),
+        "layout": request.form.get("layout", "horizontal"),
+    }
+
+    try:
+        pages_per_chapter = int(form["pages_per_chapter"])
+    except (TypeError, ValueError):
+        return _render_pdf_upload(
+            error="1章あたりのページ数は数値で指定してください。", form=form, status=400
+        )
+
+    # 登録確定（プレビューで一時保存したPDFから登録する）
+    if request.form.get("action") == "confirm":
+        token = request.form.get("preview_token", "")
+        loaded = _load_pdf_preview(token)
+        if loaded is None:
+            return _render_pdf_upload(
+                error="プレビューの有効期限が切れました。もう一度PDFをアップロードしてください。",
+                form=form,
+                status=400,
+            )
+        pdf_bytes, stored_filename = loaded
+        try:
+            with DBSessionManager.auto_commit_session() as session:
+                result = PdfImportService(session).import_pdf(
+                    pdf_bytes,
+                    filename=stored_filename,
+                    title=form["title"],
+                    author=form["author"],
+                    description=form["description"],
+                    tags=form["tags"],
+                    pages_per_chapter=pages_per_chapter,
+                    is_vertical=form["layout"] == "vertical",
+                )
+        except ValueError as e:
+            _delete_pdf_preview(token)
+            return _render_pdf_upload(error=str(e), form=form, status=400)
+        except Exception:
+            _delete_pdf_preview(token)
+            app.logger.exception("PDFの登録に失敗しました")
+            return _render_pdf_upload(
+                error="PDFの登録に失敗しました。しばらくしてからもう一度お試しください。",
+                form=form,
+                status=500,
+            )
+
+        _delete_pdf_preview(token)
+        return _render_pdf_upload(form=form, result=result)
+
+    # プレビュー（テキスト抽出と章分割プランだけ見せて、まだ登録しない）
+    uploaded = request.files.get("pdf_file")
+    if uploaded is None or not uploaded.filename:
+        return _render_pdf_upload(
+            error="PDFファイルを選択してください。", form=form, status=400
+        )
+    if not uploaded.filename.lower().endswith(".pdf"):
+        return _render_pdf_upload(
+            error="PDFファイル（.pdf）を選択してください。", form=form, status=400
+        )
+
+    pdf_bytes = uploaded.read()
+    is_vertical = form["layout"] == "vertical"
+    try:
+        with DBSessionManager.session() as session:
+            extracted = PdfImportService(session).preview_pdf(
+                pdf_bytes, is_vertical=is_vertical
+            )
+    except ValueError as e:
+        return _render_pdf_upload(error=str(e), form=form, status=400)
+    except Exception:
+        app.logger.exception("PDFのプレビュー作成に失敗しました")
+        return _render_pdf_upload(
+            error="PDFのプレビュー作成に失敗しました。しばらくしてからもう一度お試しください。",
+            form=form,
+            status=500,
+        )
+
+    token = _save_pdf_preview(pdf_bytes, uploaded.filename)
+    plans = []
+    for start, end in PdfImportService.plan_chapters(
+        extracted.pages, pages_per_chapter
+    ):
+        if not any(page.strip() for page in extracted.pages[start:end]):
+            continue
+        plans.append({"number": len(plans) + 1, "start": start + 1, "end": end})
+
+    first_page = next((page for page in extracted.pages if page.strip()), "")
+    preview = {
+        "token": token,
+        "filename": uploaded.filename,
+        "title": PdfImportService.resolve_title(
+            form["title"], extracted.title, uploaded.filename
+        ),
+        "author": (form["author"] or "").strip() or extracted.author,
+        "is_vertical": is_vertical,
+        "page_count": extracted.page_count,
+        "total_chars": extracted.total_chars,
+        "plans": plans,
+        "sample_text": first_page[:1000],
+        "sample_truncated": len(first_page) > 1000,
+    }
+    return _render_pdf_upload(form=form, preview=preview)
 
 
 if __name__ == "__main__":

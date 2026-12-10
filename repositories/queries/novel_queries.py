@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from models.novel_model import NovelModel
 from models.novel_tag_model import NovelTagModel
@@ -73,6 +74,7 @@ class NovelQueries:
                 NovelModel.deleted == False,
                 NovelModel.completed == False,
                 NovelModel.site != Site.KAKUYOMU.value,  # カクヨムは更新対象外（検索結果には残る）
+                NovelModel.site != Site.LOCAL.value,  # ローカル（PDF登録）は更新対象外
             )
             .order_by(NovelModel.last_posted_at.desc())
             .all()
@@ -99,6 +101,11 @@ class NovelQueries:
         novel = self.session.get(NovelModel, novel_id)
         if novel:
             novel.excluded = True
+
+    def restore_novel(self, novel_id: int) -> None:
+        novel = self.session.get(NovelModel, novel_id)
+        if novel:
+            novel.excluded = False
 
     def delete_novel(self, novel_id: int) -> None:
         novel = self.session.get(NovelModel, novel_id)
@@ -167,3 +174,34 @@ class NovelQueries:
             .order_by(NovelModel.last_posted_at.desc())
             .all()
         )
+
+    def search_excluded_novels(
+        self, keyword: str, limit: int, offset: int
+    ) -> tuple[list[NovelModel], int]:
+        query = self.session.query(NovelModel).filter(NovelModel.excluded == True)
+        if keyword:
+            tag_novel_ids = (
+                self.session.query(NovelTagModel.novel_id)
+                .join(TagModel, TagModel.id == NovelTagModel.tag_id)
+                .filter(TagModel.name.like(f"%{keyword}%"))
+            )
+            query = query.filter(
+                or_(
+                    NovelModel.title.like(f"%{keyword}%"),
+                    NovelModel.author.like(f"%{keyword}%"),
+                    NovelModel.description.like(f"%{keyword}%"),
+                    NovelModel.id.in_(tag_novel_ids),
+                )
+            )
+
+        total = query.count()
+        novels = (
+            query.options(
+                joinedload(NovelModel.novel_tags).joinedload(NovelTagModel.tag)
+            )
+            .order_by(NovelModel.last_posted_at.desc())
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
+        return novels, total

@@ -2,44 +2,88 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>除外された小説一覧</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>除外した小説一覧</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <h1>除外された小説一覧</h1>
+    {% set menu_page = "excluded_novels" %}
+    {% include "_header.html" %}
+    <h1 class="page-title">除外した小説一覧</h1>
+
+    <search>
+        <form class="search-form" action="/excluded_novels" method="get" aria-labelledby="excluded-search-heading">
+            <h2 id="excluded-search-heading" class="visually-hidden">検索条件</h2>
+            <div class="search-row">
+                <div class="field-grow">
+                    <label for="q">キーワード</label>
+                    <input type="search" id="q" name="q" value="{{ keyword }}" placeholder="タイトル・著者・タグなどから検索" aria-describedby="excluded-q-help">
+                </div>
+                <button class="search-submit" type="submit">検索</button>
+            </div>
+            <span class="hint" id="excluded-q-help">除外した小説のタイトル、著者、説明、タグから検索します。</span>
+        </form>
+    </search>
+
     {% if novels %}
-        <table border="1">
-            <thead>
-                <tr>
-                    <th>ID</th>
-                    <th>タイトル</th>
-                    <th>著者</th>
-                    <th>説明</th>
-                    <th>タグ</th>
-                    <th>サイト</th>
-                    <th>最終更新日</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for novel in novels %}
-                    <tr>
-                        <td>{{ novel.id }}</td>
-                        <td>{{ novel.title }}</td>
-                        <td>{{ novel.author }}</td>
-                        <td>{{ novel.description }}</td>
-                        <td>
+        <div class="result-list">
+            {% for novel in novels %}
+                <article class="result-card">
+                    <h2>{{ novel.title }}</h2>
+                    <p class="meta">著者: {{ novel.author }}</p>
+                    {% if novel.description %}
+                        <p>{{ novel.description | truncate(200) }}</p>
+                    {% endif %}
+                    {% if novel.novel_tags %}
+                        <ul class="tags" aria-label="タグ">
                             {% for novel_tag in novel.novel_tags %}
-                                {{ novel_tag.tag.name }}{% if not loop.last %}, {% endif %}
+                                <li class="tag">{{ novel_tag.tag.name }}</li>
                             {% endfor %}
-                        </td>
-                        <td>{{ novel.site }}</td>
-                        <td>{{ novel.last_posted_at }}</td>
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+                        </ul>
+                    {% endif %}
+                    <p class="meta">サイト: {{ novel.site }} / ID: {{ novel.id }}</p>
+                    <p class="posted-at">最終更新日: {{ novel.last_posted_at }}</p>
+                    <footer class="result-actions">
+                        <form class="exclude-form" action="/restore_novel" method="post">
+                            <input type="hidden" name="novel_id" value="{{ novel.id }}">
+                            <button class="restore-button" type="submit">除外を解除</button>
+                        </form>
+                    </footer>
+                </article>
+            {% endfor %}
+        </div>
+    {% elif keyword %}
+        <p class="no-results">該当する結果が見つかりませんでした。</p>
     {% else %}
-        <p>除外された小説はありません。</p>
+        <p class="search-hint">除外した小説はありません。</p>
+    {% endif %}
+
+    {% if total_pages > 1 %}
+        <nav class="pagination" aria-label="ページ送り">
+            <p class="total">全{{ total_results }}件中 {{ page_start }}〜{{ page_end }}件</p>
+            {% if current_page > 1 %}
+                <a class="page-link" href="/excluded_novels?q={{ keyword | urlencode }}&page={{ current_page - 1 }}">前のページ</a>
+            {% endif %}
+            {% for item in page_numbers %}
+                {% if item is none %}
+                    <span class="ellipsis" aria-hidden="true">…</span>
+                {% elif item == current_page %}
+                    <span class="current" aria-current="page">{{ item }}</span>
+                {% else %}
+                    <a class="page-link" href="/excluded_novels?q={{ keyword | urlencode }}&page={{ item }}">{{ item }}</a>
+                {% endif %}
+            {% endfor %}
+            {% if current_page < total_pages %}
+                <a class="page-link" href="/excluded_novels?q={{ keyword | urlencode }}&page={{ current_page + 1 }}">次のページ</a>
+            {% endif %}
+            <form class="page-jump" action="/excluded_novels" method="get">
+                <input type="hidden" name="q" value="{{ keyword }}">
+                <label for="excluded-page-number">ページ</label>
+                <input type="number" id="excluded-page-number" name="page" min="1" max="{{ total_pages }}" value="{{ current_page }}" inputmode="numeric">
+                <span>／ {{ total_pages }}</span>
+                <button type="submit">移動</button>
+            </form>
+        </nav>
     {% endif %}
 </body>
 </html>
