@@ -33,6 +33,8 @@ class PdfImportService:
 
     MIN_PAGES_PER_CHAPTER = 1
     MAX_PAGES_PER_CHAPTER = 50
+    # 文末で切るために、目標ページ数から最大で延長するページ数
+    MAX_EXTENSION_PAGES = 2
 
     def __init__(self, session: Session):
         self.session = session
@@ -106,28 +108,35 @@ class PdfImportService:
         chapter_service = ChapterService(self.session)
         chapter_count = 0
         first_chapter_id: int | None = None
-        for index, start in enumerate(range(0, extracted.page_count, pages_per_chapter)):
-            end = min(start + pages_per_chapter, extracted.page_count)
-            content = "\n".join(
-                page for page in extracted.pages[start:end] if page.strip()
-            ).strip()
-            if not content:
-                continue
+        start = 0
+        while start < extracted.page_count:
+            target_end = min(start + pages_per_chapter, extracted.page_count)
+            end = target_end
+            # 話の途中で切れないよう、文末が来るまで最大で数ページ延長する
+            while end < extracted.page_count and end - target_end < self.MAX_EXTENSION_PAGES:
+                if self._ends_with_sentence_end(self._join_pages(extracted.pages[start:end])):
+                    break
+                end += 1
 
-            chapter_source_url = f"{novel_source_url}#chapter-{index + 1}"
-            chapter_service.upsert(
-                novel_id=novel.id,
-                chapter=Chapter(
-                    title=f"Chapter {index + 1}（p.{start + 1}〜{end}）",
-                    source_url=chapter_source_url,
-                    posted_at=now,
-                ),
-                chapter_content=ChapterContent(content=content),
-            )
-            chapter_count += 1
-            if first_chapter_id is None:
-                first = chapter_service.get_chapter_by_source_url(chapter_source_url)
-                first_chapter_id = first.id if first is not None else None
+            content = self._join_pages(extracted.pages[start:end])
+            if content:
+                chapter_number = chapter_count + 1
+                chapter_source_url = f"{novel_source_url}#chapter-{chapter_number}"
+                chapter_service.upsert(
+                    novel_id=novel.id,
+                    chapter=Chapter(
+                        title=f"Chapter {chapter_number}（p.{start + 1}〜{end}）",
+                        source_url=chapter_source_url,
+                        posted_at=now,
+                    ),
+                    chapter_content=ChapterContent(content=content),
+                )
+                chapter_count += 1
+                if first_chapter_id is None:
+                    first = chapter_service.get_chapter_by_source_url(chapter_source_url)
+                    first_chapter_id = first.id if first is not None else None
+
+            start = end
 
         return PdfImportResult(
             novel_id=novel.id,
@@ -138,6 +147,18 @@ class PdfImportService:
             page_count=extracted.page_count,
             total_chars=extracted.total_chars,
         )
+
+    @staticmethod
+    def _join_pages(pages: list[str]) -> str:
+        return "\n".join(page for page in pages if page.strip()).strip()
+
+    @staticmethod
+    def _ends_with_sentence_end(text: str) -> bool:
+        """テキスト末尾が文末（。！？等。直後の閉じ括弧・引用符は除く）で終わるか"""
+        stripped = text.rstrip()
+        while stripped and stripped[-1] in "」』】）〕〉》”’\"')]}":
+            stripped = stripped[:-1].rstrip()
+        return bool(stripped) and stripped[-1] in "。．！？!?…"
 
     @staticmethod
     def _normalize_tags(tags: str | list[str] | None) -> list[str]:
