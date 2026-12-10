@@ -64,13 +64,29 @@
 
     {% if total_pages > 1 %}
         <nav class="pagination" aria-label="ページ送り">
+            <p class="total">全{{ total_results }}件中 {{ page_start }}〜{{ page_end }}件</p>
             {% if current_page > 1 %}
-                <a href="/excluded_novels?q={{ keyword | urlencode }}&page={{ current_page - 1 }}">前のページ</a>
+                <a class="page-link" href="/excluded_novels?q={{ keyword | urlencode }}&page={{ current_page - 1 }}">前のページ</a>
             {% endif %}
-            <span>ページ {{ current_page }} / {{ total_pages }}</span>
+            {% for item in page_numbers %}
+                {% if item is none %}
+                    <span class="ellipsis" aria-hidden="true">…</span>
+                {% elif item == current_page %}
+                    <span class="current" aria-current="page">{{ item }}</span>
+                {% else %}
+                    <a class="page-link" href="/excluded_novels?q={{ keyword | urlencode }}&page={{ item }}">{{ item }}</a>
+                {% endif %}
+            {% endfor %}
             {% if current_page < total_pages %}
-                <a href="/excluded_novels?q={{ keyword | urlencode }}&page={{ current_page + 1 }}">次のページ</a>
+                <a class="page-link" href="/excluded_novels?q={{ keyword | urlencode }}&page={{ current_page + 1 }}">次のページ</a>
             {% endif %}
+            <form class="page-jump" action="/excluded_novels" method="get">
+                <input type="hidden" name="q" value="{{ keyword }}">
+                <label for="excluded-page-number">ページ</label>
+                <input type="number" id="excluded-page-number" name="page" min="1" max="{{ total_pages }}" value="{{ current_page }}" inputmode="numeric">
+                <span>／ {{ total_pages }}</span>
+                <button type="submit">移動</button>
+            </form>
         </nav>
     {% endif %}
 </body>

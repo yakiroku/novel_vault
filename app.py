@@ -24,6 +24,29 @@ app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024
 RESULTS_PER_PAGE = 50
 
 
+def _pagination(current_page: int, total_pages: int, total_results: int, per_page: int):
+    """ページ番号ウィンドウ（前後2件＋先頭・最終、省略はNone）と表示範囲を返す"""
+    page_numbers: list[int | None] = []
+    if total_pages > 1:
+        window = {1, total_pages}
+        window.update(
+            range(
+                max(1, current_page - 2),
+                min(total_pages, current_page + 2) + 1,
+            )
+        )
+        previous = None
+        for number in sorted(window):
+            if previous is not None and number - previous > 1:
+                page_numbers.append(None)
+            page_numbers.append(number)
+            previous = number
+
+    page_start = (current_page - 1) * per_page + 1 if total_results else 0
+    page_end = min(current_page * per_page, total_results)
+    return page_numbers, page_start, page_end
+
+
 @app.route("/", methods=["GET", "POST"])
 @app.route("/search", methods=["GET", "POST"])
 def search():
@@ -44,6 +67,7 @@ def search():
 
     search_results = []
     total_pages = 0
+    total_results = 0
 
     with DBSessionManager.session() as session:
         all_tags = session.execute(
@@ -274,6 +298,9 @@ def search():
                         "posted_at": chapter.posted_at.strftime("%Y-%m-%d %H:%M"),
                     })
 
+    page_numbers, page_start, page_end = _pagination(
+        page, total_pages, total_results, RESULTS_PER_PAGE
+    )
     return render_template(
         "search.html",
         results=search_results,
@@ -285,6 +312,10 @@ def search():
         tags=tags_filter_raw,
         all_tags=all_tags,
         selected_targets=selected_targets,
+        page_numbers=page_numbers,
+        page_start=page_start,
+        page_end=page_end,
+        total_results=total_results,
     )
 
 @app.route("/exclude", methods=["POST"])
@@ -355,12 +386,19 @@ def excluded_novels():
         )
 
     total_pages = ceil(total_results / RESULTS_PER_PAGE)
+    page_numbers, page_start, page_end = _pagination(
+        page, total_pages, total_results, RESULTS_PER_PAGE
+    )
     return render_template(
         "excluded_novels.html",
         novels=novels,
         keyword=keyword,
         current_page=page,
         total_pages=total_pages,
+        page_numbers=page_numbers,
+        page_start=page_start,
+        page_end=page_end,
+        total_results=total_results,
     )
 
 def _render_pdf_upload(error=None, form=None, result=None, status=200):
