@@ -81,7 +81,7 @@
     {% if results %}
         <div class="result-list">
             {% for result in results %}
-                <article class="result-card">
+                <article class="result-card" data-novel-id="{{ result.novel_id }}">
                     <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}">{{ result.title }}</a></h2>
                     <p class="meta">著者: {{ result.author }}</p>
                     {% if result.tags %}
@@ -104,7 +104,7 @@
                     <p class="posted-at">投稿日: {{ result.posted_at }}</p>
                     <footer class="result-actions">
                         <p><a href="/chapter/{{ result.id }}">章の詳細を見る</a></p>
-                        <form class="exclude-form" action="/exclude" method="post">
+                        <form class="exclude-form" action="/exclude" method="post" data-novel-title="{{ result.title }}">
                             <input type="hidden" name="novel_id" value="{{ result.novel_id }}">
                             <button class="exclude-button" type="submit">今後検索しない</button>
                         </form>
@@ -154,6 +154,16 @@
             </form>
         </nav>
     {% endif %}
+    <dialog id="exclude-dialog" aria-labelledby="exclude-dialog-title">
+        <h2 id="exclude-dialog-title">この小説を今後検索しないようにしますか？</h2>
+        <p id="exclude-dialog-novel-title"></p>
+        <p>除外すると検索結果に表示されなくなります。除外した小説一覧からいつでも解除できます。</p>
+        <form method="dialog" class="dialog-actions">
+            <button type="submit" value="cancel" class="dialog-button" autofocus>キャンセル</button>
+            <button type="submit" value="confirm" class="dialog-button dialog-confirm">除外する</button>
+        </form>
+    </dialog>
+
     <script>
         // よく使う検索（現在の検索条件をブラウザに保存してワンクリックで再検索する）
         const STORAGE_KEY = "novel-vault:saved-searches";
@@ -273,6 +283,46 @@
         document.addEventListener("click", (event) => {
             if (!suggestions.contains(event.target) && event.target !== tagInput) {
                 suggestions.hidden = true;
+            }
+        });
+        // 「今後検索しない」確認ダイアログと画面遷移なしの除外
+        const excludeDialog = document.getElementById("exclude-dialog");
+        const excludeDialogTitle = document.getElementById("exclude-dialog-novel-title");
+        let pendingExcludeForm = null;
+        document.querySelectorAll(".exclude-form").forEach((form) => {
+            form.addEventListener("submit", (event) => {
+                event.preventDefault();
+                pendingExcludeForm = form;
+                excludeDialogTitle.textContent = form.dataset.novelTitle || "";
+                excludeDialog.showModal();
+            });
+        });
+        excludeDialog.addEventListener("close", async () => {
+            const confirmed = excludeDialog.returnValue === "confirm";
+            excludeDialog.returnValue = "";
+            const form = pendingExcludeForm;
+            pendingExcludeForm = null;
+            if (!confirmed || !form) return;
+            const novelId = form.querySelector('input[name="novel_id"]').value;
+            try {
+                const response = await fetch(form.action, {
+                    method: "POST",
+                    body: new FormData(form),
+                    headers: { "X-Requested-With": "XMLHttpRequest" },
+                });
+                if (!response.ok) throw new Error(`exclude failed: ${response.status}`);
+                document
+                    .querySelectorAll(`.result-card[data-novel-id="${novelId}"]`)
+                    .forEach((card) => card.remove());
+                const list = document.querySelector(".result-list");
+                if (list && list.children.length === 0) {
+                    const message = document.createElement("p");
+                    message.className = "no-results";
+                    message.textContent = "該当する結果が見つかりませんでした。";
+                    list.replaceWith(message);
+                }
+            } catch {
+                alert("除外に失敗しました。");
             }
         });
     </script>

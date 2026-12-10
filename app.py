@@ -373,8 +373,12 @@ def exclude_novel():
             novel_service = NovelService(session)
             novel_service.exclude_novel(int(novel_id))
 
+        # Ajax時はJSONを返し、画面遷移なしで結果を更新できるようにする
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return jsonify({"ok": True, "novel_id": int(novel_id)})
+
     # 元の検索結果ページにリダイレクト
-    return redirect(request.referrer)
+    return redirect(request.referrer or "/")
 
 @app.route("/restore_novel", methods=["POST"])
 def restore_novel():
