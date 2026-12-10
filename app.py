@@ -1,4 +1,9 @@
+import json
 import re
+import tempfile
+import time
+import uuid
+from pathlib import Path
 from typing import Any
 from flask import Flask, jsonify, redirect, request, render_template
 from markupsafe import Markup, escape
@@ -452,7 +457,59 @@ def excluded_novels():
         total_results=total_results,
     )
 
-def _render_pdf_upload(error=None, form=None, result=None, status=200):
+# PDFプレビュー用の一時保存（アップロードされたPDFを登録確定まで保持する）
+_PREVIEW_DIR = Path(tempfile.gettempdir()) / "novel_vault_pdf_previews"
+_PREVIEW_TTL_SECONDS = 3600
+_PREVIEW_TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _sweep_old_previews() -> None:
+    now = time.time()
+    try:
+        files = list(_PREVIEW_DIR.glob("*"))
+    except OSError:
+        return
+    for path in files:
+        try:
+            if now - path.stat().st_mtime > _PREVIEW_TTL_SECONDS:
+                path.unlink(missing_ok=True)
+        except OSError:
+            continue
+
+
+def _save_pdf_preview(pdf_bytes: bytes, filename: str) -> str:
+    _PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
+    _sweep_old_previews()
+    token = uuid.uuid4().hex
+    (_PREVIEW_DIR / f"{token}.pdf").write_bytes(pdf_bytes)
+    (_PREVIEW_DIR / f"{token}.json").write_text(
+        json.dumps({"filename": filename}), encoding="utf-8"
+    )
+    return token
+
+
+def _delete_pdf_preview(token: str) -> None:
+    if not _PREVIEW_TOKEN_RE.match(token):
+        return
+    for suffix in (".pdf", ".json"):
+        (_PREVIEW_DIR / f"{token}{suffix}").unlink(missing_ok=True)
+
+
+def _load_pdf_preview(token: str) -> tuple[bytes, str] | None:
+    if not _PREVIEW_TOKEN_RE.match(token):
+        return None
+    pdf_path = _PREVIEW_DIR / f"{token}.pdf"
+    meta_path = _PREVIEW_DIR / f"{token}.json"
+    if not pdf_path.exists() or not meta_path.exists():
+        return None
+    try:
+        filename = json.loads(meta_path.read_text(encoding="utf-8")).get("filename", "")
+        return pdf_path.read_bytes(), filename
+    except (OSError, ValueError):
+        return None
+
+
+def _render_pdf_upload(error=None, form=None, result=None, preview=None, status=200):
     if form is None:
         form = {
             "title": "",
@@ -463,7 +520,9 @@ def _render_pdf_upload(error=None, form=None, result=None, status=200):
             "layout": "horizontal",
         }
     return (
-        render_template("pdf_upload.html", error=error, form=form, result=result),
+        render_template(
+            "pdf_upload.html", error=error, form=form, result=result, preview=preview
+        ),
         status,
     )
 
@@ -496,6 +555,45 @@ def pdf_upload():
             error="1章あたりのページ数は数値で指定してください。", form=form, status=400
         )
 
+    # 登録確定（プレビューで一時保存したPDFから登録する）
+    if request.form.get("action") == "confirm":
+        token = request.form.get("preview_token", "")
+        loaded = _load_pdf_preview(token)
+        if loaded is None:
+            return _render_pdf_upload(
+                error="プレビューの有効期限が切れました。もう一度PDFをアップロードしてください。",
+                form=form,
+                status=400,
+            )
+        pdf_bytes, stored_filename = loaded
+        try:
+            with DBSessionManager.auto_commit_session() as session:
+                result = PdfImportService(session).import_pdf(
+                    pdf_bytes,
+                    filename=stored_filename,
+                    title=form["title"],
+                    author=form["author"],
+                    description=form["description"],
+                    tags=form["tags"],
+                    pages_per_chapter=pages_per_chapter,
+                    is_vertical=form["layout"] == "vertical",
+                )
+        except ValueError as e:
+            _delete_pdf_preview(token)
+            return _render_pdf_upload(error=str(e), form=form, status=400)
+        except Exception:
+            _delete_pdf_preview(token)
+            app.logger.exception("PDFの登録に失敗しました")
+            return _render_pdf_upload(
+                error="PDFの登録に失敗しました。しばらくしてからもう一度お試しください。",
+                form=form,
+                status=500,
+            )
+
+        _delete_pdf_preview(token)
+        return _render_pdf_upload(form=form, result=result)
+
+    # プレビュー（テキスト抽出と章分割プランだけ見せて、まだ登録しない）
     uploaded = request.files.get("pdf_file")
     if uploaded is None or not uploaded.filename:
         return _render_pdf_upload(
@@ -506,29 +604,48 @@ def pdf_upload():
             error="PDFファイル（.pdf）を選択してください。", form=form, status=400
         )
 
+    pdf_bytes = uploaded.read()
+    is_vertical = form["layout"] == "vertical"
     try:
-        with DBSessionManager.auto_commit_session() as session:
-            result = PdfImportService(session).import_pdf(
-                uploaded.read(),
-                filename=uploaded.filename,
-                title=form["title"],
-                author=form["author"],
-                description=form["description"],
-                tags=form["tags"],
-                pages_per_chapter=pages_per_chapter,
-                is_vertical=form["layout"] == "vertical",
+        with DBSessionManager.session() as session:
+            extracted = PdfImportService(session).preview_pdf(
+                pdf_bytes, is_vertical=is_vertical
             )
     except ValueError as e:
         return _render_pdf_upload(error=str(e), form=form, status=400)
     except Exception:
-        app.logger.exception("PDFの登録に失敗しました")
+        app.logger.exception("PDFのプレビュー作成に失敗しました")
         return _render_pdf_upload(
-            error="PDFの登録に失敗しました。しばらくしてからもう一度お試しください。",
+            error="PDFのプレビュー作成に失敗しました。しばらくしてからもう一度お試しください。",
             form=form,
             status=500,
         )
 
-    return _render_pdf_upload(form=form, result=result)
+    token = _save_pdf_preview(pdf_bytes, uploaded.filename)
+    plans = []
+    for start, end in PdfImportService.plan_chapters(
+        extracted.pages, pages_per_chapter
+    ):
+        if not any(page.strip() for page in extracted.pages[start:end]):
+            continue
+        plans.append({"number": len(plans) + 1, "start": start + 1, "end": end})
+
+    first_page = next((page for page in extracted.pages if page.strip()), "")
+    preview = {
+        "token": token,
+        "filename": uploaded.filename,
+        "title": PdfImportService.resolve_title(
+            form["title"], extracted.title, uploaded.filename
+        ),
+        "author": (form["author"] or "").strip() or extracted.author,
+        "is_vertical": is_vertical,
+        "page_count": extracted.page_count,
+        "total_chars": extracted.total_chars,
+        "plans": plans,
+        "sample_text": first_page[:1000],
+        "sample_truncated": len(first_page) > 1000,
+    }
+    return _render_pdf_upload(form=form, preview=preview)
 
 
 def break_text_by_punctuation(paragraphs: list[ParagraphModel]) -> str:

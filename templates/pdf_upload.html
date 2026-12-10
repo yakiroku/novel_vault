@@ -52,6 +52,19 @@
             padding: 0.5rem 1rem;
             margin-block-end: 1.5rem;
         }
+        .preview {
+            border-inline-start: 4px solid #0b57d0;
+            padding: 0.5rem 1rem;
+            margin-block-end: 1.5rem;
+        }
+        .preview-text {
+            white-space: pre-wrap;
+            word-break: break-word;
+            background: #f4f6fa;
+            padding: 1rem;
+            max-block-size: 20rem;
+            overflow: auto;
+        }
     </style>
 </head>
 <body>
@@ -95,7 +108,76 @@
         </section>
     {% endif %}
 
+    {% if preview %}
+        <section class="preview" aria-labelledby="preview-heading">
+            <h2 id="preview-heading">登録内容のプレビュー</h2>
+            <dl>
+                <div>
+                    <dt>ファイル名</dt>
+                    <dd>{{ preview.filename }}</dd>
+                </div>
+                <div>
+                    <dt>総ページ数</dt>
+                    <dd>{{ preview.page_count }}ページ</dd>
+                </div>
+                <div>
+                    <dt>総文字数</dt>
+                    <dd>{{ preview.total_chars }}文字</dd>
+                </div>
+                <div>
+                    <dt>書き方向</dt>
+                    <dd>{{ "縦書き" if preview.is_vertical else "横書き" }}</dd>
+                </div>
+            </dl>
+            <h3>章の分割プラン</h3>
+            <ul>
+                {% for plan in preview.plans %}
+                    <li>Chapter {{ plan.number }}（p.{{ plan.start }}〜{{ plan.end }}）</li>
+                {% endfor %}
+            </ul>
+            <h3>本文の冒頭</h3>
+            <pre class="preview-text">{{ preview.sample_text }}{% if preview.sample_truncated %}…{% endif %}</pre>
+
+            <form action="/pdf_upload" method="post">
+                <input type="hidden" name="action" value="confirm">
+                <input type="hidden" name="preview_token" value="{{ preview.token }}">
+                <div class="field">
+                    <label for="confirm-title">タイトル</label>
+                    <input type="text" id="confirm-title" name="title" value="{{ preview.title }}">
+                </div>
+                <div class="field">
+                    <label for="confirm-author">著者</label>
+                    <input type="text" id="confirm-author" name="author" value="{{ preview.author }}">
+                </div>
+                <div class="field">
+                    <label for="confirm-description">説明</label>
+                    <textarea id="confirm-description" name="description" rows="3" cols="60">{{ form.description }}</textarea>
+                </div>
+                <div class="field">
+                    <label for="confirm-tags">タグ</label>
+                    <input type="text" id="confirm-tags" name="tags" value="{{ form.tags }}">
+                </div>
+                <div class="field">
+                    <fieldset>
+                        <legend>書き方向</legend>
+                        <input type="radio" id="confirm-layout-horizontal" name="layout" value="horizontal" {% if not preview.is_vertical %}checked{% endif %}>
+                        <label for="confirm-layout-horizontal">横書き</label>
+                        <input type="radio" id="confirm-layout-vertical" name="layout" value="vertical" {% if preview.is_vertical %}checked{% endif %}>
+                        <label for="confirm-layout-vertical">縦書き</label>
+                    </fieldset>
+                </div>
+                <div class="field">
+                    <label for="confirm-pages-per-chapter">1章あたりのページ数 <span aria-hidden="true">*</span></label>
+                    <input type="number" id="confirm-pages-per-chapter" name="pages_per_chapter" value="{{ form.pages_per_chapter }}" min="1" max="50" step="1" inputmode="numeric" required>
+                </div>
+                <button type="submit">この内容で登録する</button>
+            </form>
+            <p>別のPDFを選び直す場合は、下のフォームからアップロードし直してください。</p>
+        </section>
+    {% endif %}
+
     <form action="/pdf_upload" method="post" enctype="multipart/form-data">
+        <input type="hidden" name="action" value="preview">
         <div class="field">
             <label for="pdf_file">PDFファイル <span aria-hidden="true">*</span></label>
             <input type="file" id="pdf_file" name="pdf_file" accept="application/pdf,.pdf" required aria-describedby="pdf_file-help">
@@ -139,17 +221,10 @@
             <input type="number" id="pages_per_chapter" name="pages_per_chapter" value="{{ form.pages_per_chapter }}" min="1" max="50" step="1" inputmode="numeric" required>
         </div>
 
-        <button type="submit">PDFを登録する</button>
+        <button type="submit">プレビューを表示する</button>
     </form>
 
     <script>
-        const form = document.querySelector('form');
-
-        // 送信後は二重送信を防ぐためボタンを無効化する（送信失敗時はページが再表示される）
-        form.addEventListener('submit', () => {
-            form.querySelector('[type="submit"]').disabled = true;
-        });
-
         // サーバー側エラーの場合はエラー概要へフォーカスを移す
         const alertBox = document.getElementById('form-error');
         if (alertBox) {
@@ -163,9 +238,16 @@
             }
         };
         document.querySelectorAll('input, select, textarea').forEach(syncAriaInvalid);
-        form.addEventListener('blur', (e) => syncAriaInvalid(e.target), true);
-        form.addEventListener('input', (e) => syncAriaInvalid(e.target));
-        form.addEventListener('change', (e) => syncAriaInvalid(e.target));
+
+        // 送信後は二重送信を防ぐためボタンを無効化する（送信失敗時はページが再表示される）
+        document.querySelectorAll('form').forEach((form) => {
+            form.addEventListener('submit', () => {
+                form.querySelector('[type="submit"]').disabled = true;
+            });
+            form.addEventListener('blur', (e) => syncAriaInvalid(e.target), true);
+            form.addEventListener('input', (e) => syncAriaInvalid(e.target));
+            form.addEventListener('change', (e) => syncAriaInvalid(e.target));
+        });
     </script>
 </body>
 </html>
