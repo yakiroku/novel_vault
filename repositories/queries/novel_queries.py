@@ -4,6 +4,7 @@ from models.novel_model import NovelModel
 from models.novel_tag_model import NovelTagModel
 from repositories.services.novel_tag_service import NovelTagService
 from repositories.services.tag_service import TagService
+from shared.enums.site import Site
 from sqlalchemy.orm import joinedload
 
 
@@ -67,6 +68,7 @@ class NovelQueries:
                 NovelModel.excluded == False,
                 NovelModel.deleted == False,
                 NovelModel.completed == False,
+                NovelModel.site != Site.KAKUYOMU.value,  # カクヨムは更新対象外（検索結果には残る）
             )
             .order_by(NovelModel.last_posted_at.desc())
             .all()
