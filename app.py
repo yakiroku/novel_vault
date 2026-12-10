@@ -17,6 +17,7 @@ from models.paragraph_model import ParagraphModel
 from models.tag_model import TagModel
 from repositories.services.chapter_service import ChapterService
 # from repositories.services.novel_favorite_service import NovelFavoriteService
+from repositories.services.novel_favorite_service import NovelFavoriteService
 from repositories.services.novel_service import NovelService
 from repositories.services.mhtml_import_service import MhtmlImportService
 from repositories.services.pdf_import_service import PdfImportService
@@ -455,6 +456,16 @@ def search():
                             }
                         )
 
+        if search_results:
+            _favorite_tags_by_novel = NovelFavoriteService(session).get_tags_by_novel_ids(
+                {r["novel_id"] for r in search_results}
+            )
+            for _result in search_results:
+                _result["favorite_tags"] = sorted(
+                    _favorite_tags_by_novel.get(_result["novel_id"], [])
+                )
+                _result["is_favorite"] = _result["novel_id"] in _favorite_tags_by_novel
+
     page_numbers, page_start, page_end = _pagination(
         page, total_pages, total_results, RESULTS_PER_PAGE
     )
@@ -503,17 +514,84 @@ def restore_novel():
     # 除外一覧ページにリダイレクト
     return redirect(request.referrer or "/excluded_novels")
 
-# @app.route("/novel_favorites", methods=["POST"])
-# def novel_favorites():
-#     novel_id = request.form.get("novel_id")
-#     tags = request.form.get("tags")
-#     if novel_id is not None:
-#         with DBSessionManager.auto_commit_session() as session:
-#             novel_favorite_service = NovelFavoriteService(session)
-#             novel_favorite_service.favorite(int(novel_id), tags)
+@app.route("/novel_favorites/toggle", methods=["POST"])
+def toggle_novel_favorite():
+    novel_id = request.form.get("novel_id")
+    favorited = False
+    if novel_id is not None:
+        try:
+            novel_id_int = int(novel_id)
+        except ValueError:
+            return redirect(request.referrer or "/")
+        with DBSessionManager.auto_commit_session() as session:
+            favorited = NovelFavoriteService(session).toggle(novel_id_int)
 
-#     # 元の検索結果ページにリダイレクト
-#     return redirect(request.referrer)
+        # Ajax時はJSONを返し、画面遷移なしでボタンの状態を更新できるようにする
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return jsonify({"ok": True, "novel_id": novel_id_int, "favorited": favorited})
+
+    return redirect(request.referrer or "/")
+
+
+@app.route("/novel_favorites/tags", methods=["POST"])
+def set_novel_favorite_tags():
+    novel_id = request.form.get("novel_id")
+    if novel_id is not None:
+        try:
+            novel_id_int = int(novel_id)
+        except ValueError:
+            return redirect(request.referrer or "/favorites")
+        with DBSessionManager.auto_commit_session() as session:
+            NovelFavoriteService(session).set_tags(
+                novel_id_int,
+                PdfImportService._normalize_tags(request.form.get("tags", "")),
+            )
+
+    return redirect(request.referrer or "/favorites")
+
+
+@app.route("/favorites")
+def favorites():
+    keyword = request.values.get("q", "").strip()
+    sort_order = request.values.get("sort", "fav_desc")
+    if sort_order not in ("fav_desc", "fav_asc", "posted_desc", "title_asc"):
+        sort_order = "fav_desc"
+    page = int(request.values.get("page", 1))
+
+    favorite_tags_filter: list[str] = []
+    for value in request.values.getlist("favorite_tags"):
+        for tag_name in PdfImportService._normalize_tags(value):
+            if tag_name not in favorite_tags_filter:
+                favorite_tags_filter.append(tag_name)
+
+    per_page = 20
+    with DBSessionManager.session() as session:
+        service = NovelFavoriteService(session)
+        results, total_results = service.list_favorites(
+            keyword, favorite_tags_filter, sort_order, page, per_page
+        )
+        all_favorite_tags = service.list_tags_with_counts()
+        all_tag_names = service.list_all_tag_names()
+
+    total_pages = ceil(total_results / per_page) if total_results else 0
+    page_numbers, page_start, page_end = _pagination(
+        page, total_pages, total_results, per_page
+    )
+    return render_template(
+        "favorites.html",
+        results=results,
+        keyword=keyword,
+        sort_order=sort_order,
+        favorite_tags_filter=favorite_tags_filter,
+        all_favorite_tags=all_favorite_tags,
+        all_tag_names=all_tag_names,
+        current_page=page,
+        total_pages=total_pages,
+        total_results=total_results,
+        page_numbers=page_numbers,
+        page_start=page_start,
+        page_end=page_end,
+    )
 
 def _split_display_paragraphs(text: str) -> list[str]:
     """

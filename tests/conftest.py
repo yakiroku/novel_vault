@@ -23,6 +23,8 @@ from sqlalchemy.orm import sessionmaker
 
 from models import Base
 from models.chapter_model import ChapterModel
+from models.novel_favorite_model import NovelFavoriteModel
+from models.novel_favorite_tag_model import NovelFavoriteTagModel
 from models.novel_model import NovelModel
 from models.novel_tag_model import NovelTagModel
 from models.paragraph_model import ParagraphModel
@@ -50,6 +52,8 @@ def db_session():
             ParagraphModel.__table__,
             TagModel.__table__,
             NovelTagModel.__table__,
+            NovelFavoriteTagModel.__table__,
+            NovelFavoriteModel.__table__,
         ],
     )
     # chapter_histories はMySQLのLONGTEXTを含むため、SQLite用に同等カラムで手動作成する
