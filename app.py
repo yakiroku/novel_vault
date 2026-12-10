@@ -1,7 +1,7 @@
 import re
 from typing import Any
 from flask import Flask, redirect, request, render_template
-from sqlalchemy import and_, distinct, func, select, desc, asc
+from sqlalchemy import and_, distinct, func, or_, select, desc, asc
 from math import ceil
 from db.db_session_manager import DBSessionManager
 from models import ChapterModel
@@ -31,33 +31,57 @@ def search():
     sort_order = request.values.get("sort", "desc")
     page = int(request.values.get("page", 1))
     novel_id_filter = request.values.get("novel_id")
+    tags_filter_raw = request.values.get("tags", "")
+    tag_names_filter = PdfImportService._normalize_tags(tags_filter_raw)
 
     search_results = []
     total_pages = 0
 
-    if keyword:
-        with DBSessionManager.session() as session:
-            # --- タグ絞り込み用の設定 ---
-            tag_names = ["NTR","BSS",  "寝取られ"]
-            # tag_names = []
+    with DBSessionManager.session() as session:
+        all_tags = session.execute(
+            select(TagModel.name).order_by(asc(TagModel.name))
+        ).scalars().all()
+
+        if keyword:
+            # キーワードは本文だけでなくタイトル・著者・章タイトルにも一致させる
+            keyword_filter = or_(
+                ParagraphModel.content.like(f"%{keyword}%"),
+                NovelModel.title.like(f"%{keyword}%"),
+                NovelModel.author.like(f"%{keyword}%"),
+                ChapterModel.title.like(f"%{keyword}%"),
+            )
+
+            # タグ絞り込み（複数指定時はすべて含む小説に絞るAND条件）
+            tag_novel_subquery = None
+            if tag_names_filter:
+                tag_novel_subquery = (
+                    select(NovelModel.id)
+                    .join(NovelTagModel, NovelTagModel.novel_id == NovelModel.id)
+                    .join(TagModel, TagModel.id == NovelTagModel.tag_id)
+                    .filter(TagModel.name.in_(tag_names_filter))
+                    .group_by(NovelModel.id)
+                    .having(func.count(distinct(TagModel.name)) == len(tag_names_filter))
+                )
             # 1. ページネーション用の「総件数」を取得 (count)
             # 巨大なデータを取得しないので、ここは軽量です
             count_stmt = (
                 select(func.count(distinct(ChapterModel.id)))
                 .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
                 .join(ParagraphModel, ParagraphModel.chapter_id == ChapterModel.id)
-                .join(NovelTagModel, NovelTagModel.novel_id == NovelModel.id) # タグ接続用
-                .join(TagModel, TagModel.id == NovelTagModel.tag_id)           # タグ接続用
+                # タグなしの小説も検索対象にするため左結合にする
+                .outerjoin(NovelTagModel, NovelTagModel.novel_id == NovelModel.id)
+                .outerjoin(TagModel, TagModel.id == NovelTagModel.tag_id)
                 .filter(
                     and_(
                         NovelModel.excluded == False,
-                        ParagraphModel.content.like(f"%{keyword}%"),
-                        # TagModel.name.in_(tag_names)  # タグで絞り込み
+                        keyword_filter,
                     )
                 )
             )
             if novel_id_filter:
                 count_stmt = count_stmt.filter(ChapterModel.novel_id == int(novel_id_filter))
+            if tag_novel_subquery is not None:
+                count_stmt = count_stmt.filter(NovelModel.id.in_(tag_novel_subquery))
             
             total_results = session.execute(count_stmt).scalar()
             total_pages = ceil(total_results / RESULTS_PER_PAGE) # type: ignore
@@ -95,13 +119,12 @@ def search():
                 .distinct()
                 .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
                 .join(ParagraphModel, ParagraphModel.chapter_id == ChapterModel.id)
-                .join(NovelTagModel, NovelTagModel.novel_id == NovelModel.id) # タグ接続
-                .join(TagModel, TagModel.id == NovelTagModel.tag_id)           # タグ接続
+                .outerjoin(NovelTagModel, NovelTagModel.novel_id == NovelModel.id)
+                .outerjoin(TagModel, TagModel.id == NovelTagModel.tag_id)
                 .filter(
                     and_(
                         NovelModel.excluded == False,
-                        ParagraphModel.content.like(f"%{keyword}%"),
-                        # TagModel.name.in_(tag_names)  # タグで絞り込み
+                        keyword_filter,
                     )
                 )
                 .order_by(order_by)
@@ -110,6 +133,8 @@ def search():
             )
             if novel_id_filter:
                 id_stmt = id_stmt.filter(ChapterModel.novel_id == int(novel_id_filter))
+            if tag_novel_subquery is not None:
+                id_stmt = id_stmt.filter(NovelModel.id.in_(tag_novel_subquery))
 
             # 取得時は ID だけが必要なので、r[0] で ID を取り出す（変更なし）
             target_ids = [r[0] for r in session.execute(id_stmt).all()]
@@ -129,19 +154,6 @@ def search():
                 
                 detail_results = session.execute(detail_stmt).all()
 
-                # タグ情報の取得 (対象のNovel IDに限定)
-                target_novel_ids = {novel.id for _, _, novel in detail_results}
-                tag_stmt = (
-                    select(NovelTagModel.novel_id, TagModel.name)
-                    .join(TagModel, TagModel.id == NovelTagModel.tag_id)
-                    .filter(NovelTagModel.novel_id.in_(target_novel_ids))
-                )
-                tags_results = session.execute(tag_stmt).fetchall()
-                
-                tags_by_novel = {}
-                for n_id, t_name in tags_results:
-                    tags_by_novel.setdefault(n_id, set()).add(t_name)
-
                 # 4. データのグルーピング
                 grouped_results = {}
                 for chapter, paragraph, novel in detail_results:
@@ -149,10 +161,65 @@ def search():
                         grouped_results[chapter.id] = {
                             "chapter": chapter,
                             "novel": novel,
-                            "tags": tags_by_novel.get(novel.id, set()),
+                            "tags": set(),
                             "paragraphs": [],
                         }
                     grouped_results[chapter.id]["paragraphs"].append({"content": paragraph.content})
+
+                # タイトル・著者・章タイトルだけにヒットした章は冒頭段落を抜粋として補う
+                missing_ids = [cid for cid in target_ids if cid not in grouped_results]
+                if missing_ids:
+                    first_paragraph_subquery = (
+                        select(
+                            ParagraphModel.chapter_id.label("chapter_id"),
+                            func.min(ParagraphModel.id).label("min_id"),
+                        )
+                        .filter(ParagraphModel.chapter_id.in_(missing_ids))
+                        .group_by(ParagraphModel.chapter_id)
+                        .subquery()
+                    )
+                    supplementary_stmt = (
+                        select(ChapterModel, ParagraphModel, NovelModel)
+                        .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
+                        .join(
+                            first_paragraph_subquery,
+                            first_paragraph_subquery.c.chapter_id == ChapterModel.id,
+                        )
+                        .join(
+                            ParagraphModel,
+                            ParagraphModel.id == first_paragraph_subquery.c.min_id,
+                        )
+                        .filter(ChapterModel.id.in_(missing_ids))
+                    )
+                    for chapter, paragraph, novel in session.execute(
+                        supplementary_stmt
+                    ).all():
+                        grouped_results[chapter.id] = {
+                            "chapter": chapter,
+                            "novel": novel,
+                            "tags": set(),
+                            "paragraphs": [{"content": paragraph.content}],
+                        }
+
+                # 並び順はID取得時（ソート順）のままに揃える
+                grouped_results = {
+                    cid: grouped_results[cid]
+                    for cid in target_ids
+                    if cid in grouped_results
+                }
+
+                # タグ情報の取得 (対象のNovel IDに限定)
+                target_novel_ids = {res["novel"].id for res in grouped_results.values()}
+                tag_stmt = (
+                    select(NovelTagModel.novel_id, TagModel.name)
+                    .join(TagModel, TagModel.id == NovelTagModel.tag_id)
+                    .filter(NovelTagModel.novel_id.in_(target_novel_ids))
+                )
+                tags_by_novel = {}
+                for n_id, t_name in session.execute(tag_stmt).fetchall():
+                    tags_by_novel.setdefault(n_id, set()).add(t_name)
+                for res in grouped_results.values():
+                    res["tags"] = tags_by_novel.get(res["novel"].id, set())
 
                 # 5. フロントエンド用データの整形 (サマリー抽出)
                 for res in grouped_results.values():
@@ -174,7 +241,7 @@ def search():
                         "novel_id": novel.id,
                         "title": novel.title,
                         "author": novel.author,
-                        "tags": ", ".join(res["tags"]),
+                        "tags": sorted(res["tags"]),
                         "chapter": chapter.title,
                         "paragraphs": res["paragraphs"],
                         "source_url": chapter.source_url,
@@ -190,6 +257,8 @@ def search():
         current_page=page,
         total_pages=total_pages,
         novel_id=novel_id_filter,
+        tags=tags_filter_raw,
+        all_tags=all_tags,
     )
 
 @app.route("/exclude", methods=["POST"])

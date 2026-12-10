@@ -2,86 +2,116 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>小説検索</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <h1>小説検索</h1>
-    <p><a href="/pdf_upload">PDFを登録</a></p>
+    <header class="site-header">
+        <h1>小説検索</h1>
+        <nav aria-label="その他の機能">
+            <a href="/pdf_upload">PDFを登録</a>
+        </nav>
+    </header>
+
+    <search>
     {% if novel_id %}
-        <form action="/search" method="get">
+        <form class="search-form" action="/search" method="get" aria-labelledby="search-heading">
             <input type="hidden" name="novel_id" value="{{ novel_id }}">
     {% else %}
-        <form action="/" method="get">
+        <form class="search-form" action="/" method="get" aria-labelledby="search-heading">
     {% endif %}
-        <!-- 検索ボックス -->
-        <input type="text" name="q" placeholder="検索キーワードを入力" value="{{ keyword }}">
-        
-        <!-- ソート選択 -->
-        <label for="sort">ソート順:</label>
-        <select name="sort" id="sort">
-            <option value="desc" {% if sort_order == "desc" %}selected{% endif %}>投稿日時（降順）</option>
-            <option value="asc" {% if sort_order == "asc" %}selected{% endif %}>投稿日時（昇順）</option>
-            <option value="id_asc" {% if sort_order == "id_asc" %}selected{% endif %}>ノベルID（昇順）</option>
-            <option value="random" {% if sort_order == "random" %}selected{% endif %}>ランダム</option>
-        </select>
-        
-        <button type="submit">検索</button>
+        <h2 id="search-heading" class="visually-hidden">検索条件</h2>
+        <div class="search-row">
+            <div class="field-grow">
+                <label for="q">キーワード</label>
+                <input type="search" id="q" name="q" placeholder="本文・タイトル・著者・章タイトルから検索" value="{{ keyword }}" aria-describedby="q-help">
+                <span class="hint" id="q-help">小説タイトル、著者名、章タイトル、本文のいずれかに一致する結果を表示します。</span>
+            </div>
+            <div>
+                <label for="sort">ソート順</label>
+                <select name="sort" id="sort">
+                    <option value="desc" {% if sort_order == "desc" %}selected{% endif %}>投稿日時（降順）</option>
+                    <option value="asc" {% if sort_order == "asc" %}selected{% endif %}>投稿日時（昇順）</option>
+                    <option value="id_asc" {% if sort_order == "id_asc" %}selected{% endif %}>ノベルID（昇順）</option>
+                    <option value="random" {% if sort_order == "random" %}selected{% endif %}>ランダム</option>
+                </select>
+            </div>
+            <button class="search-submit" type="submit">検索</button>
+        </div>
+
+        <fieldset>
+            <legend>タグで絞り込み</legend>
+            <label for="tags">タグ</label>
+            <input type="text" id="tags" name="tags" value="{{ tags }}" list="tag-suggestions" aria-describedby="tags-help">
+            <span class="hint" id="tags-help">カンマ区切りで複数指定できます。指定したすべてのタグを含む小説に絞り込みます（未入力の場合は絞り込みなし）。</span>
+            <datalist id="tag-suggestions">
+                {% for tag_name in all_tags %}
+                    <option value="{{ tag_name }}">
+                {% endfor %}
+            </datalist>
+        </fieldset>
     </form>
+    </search>
 
-    <hr>
-
-    <!-- 検索結果 -->
     {% if results %}
-        <ul>
+        <div class="result-list">
             {% for result in results %}
-                <li>
-                    <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword }}">{{ result.title }}</a>
-                    </h2>
-                    <p>{{ result.tags }}</p>
-                    <p>著者: {{ result.author }}</p>
-                    <h3><a href="{{ result.source_url }}" target="_blank">{{ result.chapter }}</a></h3>
-                    <!-- Paragraphs -->
-                    <ul>
+                <article class="result-card">
+                    <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}">{{ result.title }}</a></h2>
+                    <p class="meta">著者: {{ result.author }}</p>
+                    {% if result.tags %}
+                        <ul class="tags" aria-label="タグ">
+                            {% for tag_name in result.tags %}
+                                <li class="tag">{{ tag_name }}</li>
+                            {% endfor %}
+                        </ul>
+                    {% endif %}
+                    {% if result.source_url[:4] == "http" %}
+                        <h3><a href="{{ result.source_url }}" target="_blank" rel="noopener">{{ result.chapter }}</a></h3>
+                    {% else %}
+                        <h3>{{ result.chapter }}</h3>
+                    {% endif %}
+                    <ul class="snippets">
                         {% for paragraph in result.paragraphs %}
-                            <li>
-                                <p>{{ paragraph.content }}</p> <!-- 概要表示（200文字に切り取る） -->
-                                <p>{{ paragraph.distance }}</p> <!-- 概要表示（200文字に切り取る） -->
-                            </li>
+                            <li><p>{{ paragraph.content }}</p></li>
                         {% endfor %}
                     </ul>
-                    <p>投稿日: {{ result.posted_at }}</p>
-                    <p><a href="/chapter/{{ result.id }}">章の詳細を見る</a></p>
-                    <!-- 除外ボタン -->
-                    <form action="/exclude" method="post">
-                        <input type="hidden" name="novel_id" value="{{ result.novel_id }}">
-                        <button type="submit">今後検索しない</button>
-                    </form>
-                </li>
+                    <p class="posted-at">投稿日: {{ result.posted_at }}</p>
+                    <footer class="result-actions">
+                        <p><a href="/chapter/{{ result.id }}">章の詳細を見る</a></p>
+                        <form class="exclude-form" action="/exclude" method="post">
+                            <input type="hidden" name="novel_id" value="{{ result.novel_id }}">
+                            <button class="exclude-button" type="submit">今後検索しない</button>
+                        </form>
+                    </footer>
+                </article>
             {% endfor %}
-        </ul>
+        </div>
+    {% elif keyword %}
+        <p class="no-results">該当する結果が見つかりませんでした。</p>
     {% else %}
-        <p>該当する結果が見つかりませんでした。</p>
+        <p class="search-hint">キーワードを入力して検索してください。タグを指定すると、タグを含む小説に絞り込めます。</p>
     {% endif %}
 
-    <!-- ページング -->
     {% if total_pages > 1 %}
-        <div>
+        <nav class="pagination" aria-label="ページ送り">
             {% if current_page > 1 %}
                 {% if novel_id %}
-                    <a href="/search?novel_id={{ novel_id }}&q={{ keyword }}&sort={{ sort_order }}&page={{ current_page - 1 }}">前のページ</a>
+                    <a href="/search?novel_id={{ novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}&sort={{ sort_order }}&page={{ current_page - 1 }}">前のページ</a>
                 {% else %}
-                    <a href="?q={{ keyword }}&sort={{ sort_order }}&page={{ current_page - 1 }}">前のページ</a>
+                    <a href="?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}&sort={{ sort_order }}&page={{ current_page - 1 }}">前のページ</a>
                 {% endif %}
             {% endif %}
             <span>ページ {{ current_page }} / {{ total_pages }}</span>
             {% if current_page < total_pages %}
                 {% if novel_id %}
-                    <a href="/search?novel_id={{ novel_id }}&q={{ keyword }}&sort={{ sort_order }}&page={{ current_page + 1 }}">次のページ</a>
+                    <a href="/search?novel_id={{ novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}&sort={{ sort_order }}&page={{ current_page + 1 }}">次のページ</a>
                 {% else %}
-                    <a href="?q={{ keyword }}&sort={{ sort_order }}&page={{ current_page + 1 }}">次のページ</a>
+                    <a href="?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}&sort={{ sort_order }}&page={{ current_page + 1 }}">次のページ</a>
                 {% endif %}
             {% endif %}
-        </div>
+        </nav>
     {% endif %}
 </body>
 </html>
