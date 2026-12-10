@@ -91,11 +91,7 @@
                             {% endfor %}
                         </ul>
                     {% endif %}
-                    {% if result.source_url[:4] == "http" %}
-                        <h3><a href="{{ result.source_url }}" target="_blank" rel="noopener">{{ result.chapter }}</a></h3>
-                    {% else %}
-                        <h3>{{ result.chapter }}</h3>
-                    {% endif %}
+                    <h3><a href="/chapter/{{ result.id }}">{{ result.chapter }}</a></h3>
                     <ul class="snippets">
                         {% for paragraph in result.paragraphs %}
                             <li><p>{{ paragraph.content }}</p></li>
@@ -103,7 +99,7 @@
                     </ul>
                     <p class="posted-at">投稿日: {{ result.posted_at }}</p>
                     <footer class="result-actions">
-                        <p><a href="/chapter/{{ result.id }}">章の詳細を見る</a></p>
+                        <p><a class="chapter-link-button" href="/chapter/{{ result.id }}">保存された本文を読む</a></p>
                         <form class="exclude-form" action="/exclude" method="post" data-novel-title="{{ result.title }}">
                             <input type="hidden" name="novel_id" value="{{ result.novel_id }}">
                             <button class="exclude-button" type="submit">今後検索しない</button>

@@ -11,7 +11,11 @@
     {% include "_header.html" %}
     <h1 class="page-title">{{ chapter.title }}</h1>
     <p><strong>投稿日時:</strong> {{ chapter.posted_at }}</p>
-    <p><strong>ソースURL:</strong> <a href="{{ chapter.source_url }}" target="_blank">{{ chapter.source_url }}</a></p>
+    {% if chapter.source_url[:4] == "http" %}
+        <p><strong>元のサイト:</strong> <a href="{{ chapter.source_url }}" target="_blank" rel="noopener">{{ chapter.source_url }}</a></p>
+    {% else %}
+        <p><strong>ソース:</strong> {{ chapter.source_url }}</p>
+    {% endif %}
     <div>
         <h2>コンテンツ</h2>
         <pre>{{ chapter.content }}</pre>
