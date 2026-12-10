@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>PDF登録</title>
+    <style>
+        .field {
+            margin-block-end: 1.5rem;
+        }
+        .field > label {
+            display: block;
+            margin-block-end: 0.25rem;
+        }
+        .field input,
+        .field textarea {
+            font: inherit;
+            font-size: max(1rem, 1em);
+            box-sizing: border-box;
+            max-inline-size: 100%;
+            padding: 0.5rem;
+            border: 1px solid #767676;
+            min-block-size: 48px;
+        }
+        .field textarea {
+            min-block-size: auto;
+        }
+        input:focus-visible,
+        textarea:focus-visible,
+        button:focus-visible,
+        a:focus-visible {
+            outline: 3px solid #0b57d0;
+            outline-offset: 2px;
+        }
+        :is(:user-invalid, .user-invalid-fallback) {
+            border-color: #b3261e;
+            background-color: #fce8e6;
+        }
+        .hint {
+            display: block;
+            margin-block-start: 0.25rem;
+            color: #444444;
+            font-size: 0.9rem;
+        }
+        .alert {
+            border-inline-start: 4px solid #b3261e;
+            padding: 0.5rem 1rem;
+            margin-block-end: 1.5rem;
+        }
+        .result {
+            border-inline-start: 4px solid #137333;
+            padding: 0.5rem 1rem;
+            margin-block-end: 1.5rem;
+        }
+    </style>
+</head>
+<body>
+    <h1>PDFを読み込んで小説を登録</h1>
+    <p><a href="/">小説検索へ戻る</a></p>
+
+    {% if error %}
+        <div class="alert" role="alert" tabindex="-1" id="form-error">
+            <strong>エラー：</strong>{{ error }}
+        </div>
+    {% endif %}
+
+    {% if result %}
+        <section class="result" aria-labelledby="result-heading">
+            <h2 id="result-heading">登録が完了しました</h2>
+            <dl>
+                <div>
+                    <dt>タイトル</dt>
+                    <dd>{{ result.title }}</dd>
+                </div>
+                <div>
+                    <dt>章数</dt>
+                    <dd>{{ result.chapter_count }}章</dd>
+                </div>
+                <div>
+                    <dt>総ページ数</dt>
+                    <dd>{{ result.page_count }}ページ</dd>
+                </div>
+                <div>
+                    <dt>総文字数</dt>
+                    <dd>{{ result.total_chars }}文字</dd>
+                </div>
+            </dl>
+            <p>
+                <a href="/search?novel_id={{ result.novel_id }}">検索結果で見る</a>
+                {% if result.first_chapter_id %}
+                    ・<a href="/chapter/{{ result.first_chapter_id }}">最初の章を見る</a>
+                {% endif %}
+            </p>
+        </section>
+    {% endif %}
+
+    <form action="/pdf_upload" method="post" enctype="multipart/form-data">
+        <div class="field">
+            <label for="pdf_file">PDFファイル <span aria-hidden="true">*</span></label>
+            <input type="file" id="pdf_file" name="pdf_file" accept="application/pdf,.pdf" required aria-describedby="pdf_file-help">
+            <span class="hint" id="pdf_file-help">上限50MB。テキスト層のあるPDFのみ登録できます（スキャン画像のみのPDFは登録できません）。</span>
+        </div>
+
+        <div class="field">
+            <label for="title">タイトル</label>
+            <input type="text" id="title" name="title" value="{{ form.title }}" aria-describedby="title-help">
+            <span class="hint" id="title-help">空欄の場合はPDFのメタデータ、なければファイル名が使われます。</span>
+        </div>
+
+        <div class="field">
+            <label for="author">著者</label>
+            <input type="text" id="author" name="author" value="{{ form.author }}">
+        </div>
+
+        <div class="field">
+            <label for="description">説明</label>
+            <textarea id="description" name="description" rows="3" cols="60">{{ form.description }}</textarea>
+        </div>
+
+        <div class="field">
+            <label for="tags">タグ</label>
+            <input type="text" id="tags" name="tags" value="{{ form.tags }}" aria-describedby="tags-help">
+            <span class="hint" id="tags-help">カンマ・読点・スペース区切りで複数指定できます。</span>
+        </div>
+
+        <div class="field">
+            <fieldset>
+                <legend>書き方向</legend>
+                <input type="radio" id="layout-horizontal" name="layout" value="horizontal" {% if form.layout != "vertical" %}checked{% endif %}>
+                <label for="layout-horizontal">横書き</label>
+                <input type="radio" id="layout-vertical" name="layout" value="vertical" {% if form.layout == "vertical" %}checked{% endif %}>
+                <label for="layout-vertical">縦書き</label>
+            </fieldset>
+        </div>
+
+        <div class="field">
+            <label for="pages_per_chapter">1章あたりのページ数 <span aria-hidden="true">*</span></label>
+            <input type="number" id="pages_per_chapter" name="pages_per_chapter" value="{{ form.pages_per_chapter }}" min="1" max="50" step="1" inputmode="numeric" required>
+        </div>
+
+        <button type="submit">PDFを登録する</button>
+    </form>
+
+    <script>
+        const form = document.querySelector('form');
+
+        // 送信後は二重送信を防ぐためボタンを無効化する（送信失敗時はページが再表示される）
+        form.addEventListener('submit', () => {
+            form.querySelector('[type="submit"]').disabled = true;
+        });
+
+        // サーバー側エラーの場合はエラー概要へフォーカスを移す
+        const alertBox = document.getElementById('form-error');
+        if (alertBox) {
+            alertBox.focus();
+        }
+
+        // :user-invalid の状態を aria-invalid へ同期する（入力後のみエラー表示するため :invalid は使わない）
+        const syncAriaInvalid = (el) => {
+            if (el.matches && el.matches('input, select, textarea')) {
+                el.setAttribute('aria-invalid', el.matches(':user-invalid') ? 'true' : 'false');
+            }
+        };
+        document.querySelectorAll('input, select, textarea').forEach(syncAriaInvalid);
+        form.addEventListener('blur', (e) => syncAriaInvalid(e.target), true);
+        form.addEventListener('input', (e) => syncAriaInvalid(e.target));
+        form.addEventListener('change', (e) => syncAriaInvalid(e.target));
+    </script>
+</body>
+</html>

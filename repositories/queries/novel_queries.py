@@ -73,6 +73,7 @@ class NovelQueries:
                 NovelModel.deleted == False,
                 NovelModel.completed == False,
                 NovelModel.site != Site.KAKUYOMU.value,  # カクヨムは更新対象外（検索結果には残る）
+                NovelModel.site != Site.LOCAL.value,  # ローカル（PDF登録）は更新対象外
             )
             .order_by(NovelModel.last_posted_at.desc())
             .all()

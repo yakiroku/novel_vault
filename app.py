@@ -12,9 +12,13 @@ from models.tag_model import TagModel
 from repositories.services.chapter_service import ChapterService
 # from repositories.services.novel_favorite_service import NovelFavoriteService
 from repositories.services.novel_service import NovelService
+from repositories.services.pdf_import_service import PdfImportService
 
 # Flask アプリケーションの初期化a
 app = Flask(__name__)
+
+# PDFアップロードの上限サイズ（50MB）
+app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024
 
 # 1ページに表示する結果数
 RESULTS_PER_PAGE = 50
@@ -238,6 +242,85 @@ def excluded_novels():
         novel_service = NovelService(session)
         novels = novel_service.excluded_novels()
     return render_template("excluded_novels.html", novels=novels)
+
+def _render_pdf_upload(error=None, form=None, result=None, status=200):
+    if form is None:
+        form = {
+            "title": "",
+            "author": "",
+            "description": "",
+            "tags": "",
+            "pages_per_chapter": "10",
+            "layout": "horizontal",
+        }
+    return (
+        render_template("pdf_upload.html", error=error, form=form, result=result),
+        status,
+    )
+
+
+@app.errorhandler(413)
+def handle_pdf_too_large(error):
+    return _render_pdf_upload(
+        error="ファイルサイズが大きすぎます（上限50MB）。", status=413
+    )
+
+
+@app.route("/pdf_upload", methods=["GET", "POST"])
+def pdf_upload():
+    if request.method == "GET":
+        return _render_pdf_upload()
+
+    form = {
+        "title": request.form.get("title", ""),
+        "author": request.form.get("author", ""),
+        "description": request.form.get("description", ""),
+        "tags": request.form.get("tags", ""),
+        "pages_per_chapter": request.form.get("pages_per_chapter", "10"),
+        "layout": request.form.get("layout", "horizontal"),
+    }
+
+    try:
+        pages_per_chapter = int(form["pages_per_chapter"])
+    except (TypeError, ValueError):
+        return _render_pdf_upload(
+            error="1章あたりのページ数は数値で指定してください。", form=form, status=400
+        )
+
+    uploaded = request.files.get("pdf_file")
+    if uploaded is None or not uploaded.filename:
+        return _render_pdf_upload(
+            error="PDFファイルを選択してください。", form=form, status=400
+        )
+    if not uploaded.filename.lower().endswith(".pdf"):
+        return _render_pdf_upload(
+            error="PDFファイル（.pdf）を選択してください。", form=form, status=400
+        )
+
+    try:
+        with DBSessionManager.auto_commit_session() as session:
+            result = PdfImportService(session).import_pdf(
+                uploaded.read(),
+                filename=uploaded.filename,
+                title=form["title"],
+                author=form["author"],
+                description=form["description"],
+                tags=form["tags"],
+                pages_per_chapter=pages_per_chapter,
+                is_vertical=form["layout"] == "vertical",
+            )
+    except ValueError as e:
+        return _render_pdf_upload(error=str(e), form=form, status=400)
+    except Exception:
+        app.logger.exception("PDFの登録に失敗しました")
+        return _render_pdf_upload(
+            error="PDFの登録に失敗しました。しばらくしてからもう一度お試しください。",
+            form=form,
+            status=500,
+        )
+
+    return _render_pdf_upload(form=form, result=result)
+
 
 def break_text_by_punctuation(paragraphs: list[ParagraphModel]) -> str:
     text = ""

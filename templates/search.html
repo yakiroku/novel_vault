@@ -6,6 +6,7 @@
 </head>
 <body>
     <h1>小説検索</h1>
+    <p><a href="/pdf_upload">PDFを登録</a></p>
     {% if novel_id %}
         <form action="/search" method="get">
             <input type="hidden" name="novel_id" value="{{ novel_id }}">
