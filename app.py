@@ -408,6 +408,23 @@ def restore_novel():
 #     # 元の検索結果ページにリダイレクト
 #     return redirect(request.referrer)
 
+def _split_display_paragraphs(text: str) -> list[str]:
+    """
+    保存時の分割（500字チャンク）を戻し、元の改行で表示用の段落に分ける。
+
+    元のHTML抽出テキストでは意味的な段落が改行や全角スペースの連続で
+    区切られているため、改行と2文字以上の空白の連続で分割する。
+    行頭・行末の空白は取り除く（字下げはCSSで行う）。
+    """
+    paragraphs: list[str] = []
+    for line in text.splitlines():
+        for segment in re.split(r"[ \t　]{2,}", line):
+            segment = segment.strip()
+            if segment:
+                paragraphs.append(segment)
+    return paragraphs
+
+
 @app.route("/chapter/<int:id>", methods=["GET"])
 def show_chapter(id):
     app.logger.debug("chapter")
@@ -417,7 +434,9 @@ def show_chapter(id):
         chapter = chapter_service.get_by_id(id)
 
         paragraphs = (
-            [paragraph.content for paragraph in chapter.paragraphs]
+            _split_display_paragraphs(
+                "".join(paragraph.content for paragraph in chapter.paragraphs)
+            )
             if chapter is not None and chapter.paragraphs is not None
             else []
         )
