@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>お気に入り</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    {% set menu_page = "favorites" %}
+    {% include "_header.html" %}
+    <h1 class="page-title">お気に入り</h1>
+
+    <search>
+    <form class="search-form" action="/favorites" method="get" aria-labelledby="search-heading">
+        {% for t in favorite_tags_filter %}
+            <input type="hidden" name="favorite_tags" value="{{ t }}">
+        {% endfor %}
+        <h2 id="search-heading" class="visually-hidden">検索条件</h2>
+        <div class="search-row">
+            <div class="field-grow">
+                <label for="q">キーワード</label>
+                <input type="search" id="q" name="q" placeholder="キーワードを入力" value="{{ keyword }}" aria-describedby="q-help">
+            </div>
+            <div>
+                <label for="sort">ソート順</label>
+                <select name="sort" id="sort">
+                    <option value="fav_desc" {% if sort_order == "fav_desc" %}selected{% endif %}>お気に入り登録順（新しい順）</option>
+                    <option value="fav_asc" {% if sort_order == "fav_asc" %}selected{% endif %}>お気に入り登録順（古い順）</option>
+                    <option value="posted_desc" {% if sort_order == "posted_desc" %}selected{% endif %}>最終投稿日時（降順）</option>
+                    <option value="title_asc" {% if sort_order == "title_asc" %}selected{% endif %}>タイトル順</option>
+                </select>
+            </div>
+            <button class="search-submit" type="submit">検索</button>
+        </div>
+        <span class="hint" id="q-help">タイトル・著者・章タイトル・本文から検索します。</span>
+    </form>
+    </search>
+
+    <div class="favorite-tags-filter">
+        <span class="targets-label" id="favorite-tags-label">お気に入りタグ</span>
+        <ul class="chips" aria-labelledby="favorite-tags-label">
+            <li>
+                <a class="chip{% if not favorite_tags_filter %} chip-active{% endif %}" href="/favorites?q={{ keyword | urlencode }}&sort={{ sort_order }}">{% if not favorite_tags_filter %}<span class="visually-hidden">（選択中）</span>{% endif %}すべて</a>
+            </li>
+            {% for tag_name, count in all_favorite_tags %}
+                {% if tag_name in favorite_tags_filter %}
+                    {% set toggled_tags = favorite_tags_filter | reject("equalto", tag_name) | list %}
+                {% else %}
+                    {% set toggled_tags = favorite_tags_filter + [tag_name] %}
+                {% endif %}
+                <li>
+                    <a class="chip{% if tag_name in favorite_tags_filter %} chip-active{% endif %}" href="/favorites?q={{ keyword | urlencode }}&sort={{ sort_order }}{% for t in toggled_tags %}&favorite_tags={{ t | urlencode }}{% endfor %}">{% if tag_name in favorite_tags_filter %}<span class="visually-hidden">（選択中）</span>{% endif %}{{ tag_name }} ({{ count }})</a>
+                </li>
+            {% endfor %}
+        </ul>
+    </div>
+
+    {% if total_results %}
+        <p class="total">全{{ total_results }}件中 {{ page_start }}〜{{ page_end }}件</p>
+        <ul class="favorites-list">
+            {% for novel in results %}
+                <li class="favorite-row">
+                    <h2><a href="/search?novel_id={{ novel.novel_id }}" target="_blank" rel="noopener">{{ novel.title }}<span class="visually-hidden">（新しいタブで開く）</span></a></h2>
+                    <p class="meta">著者: {{ novel.author }} ／ 登録: {{ novel.favorited_at.strftime("%Y-%m-%d") if novel.favorited_at }} ／ 最終投稿: {{ novel.last_posted_at.strftime("%Y-%m-%d") if novel.last_posted_at }} ／ {{ novel.chapter_count }}章</p>
+                    {% if novel.tags %}
+                        <ul class="tags" aria-label="タグ">
+                            {% for tag_name in novel.tags %}
+                                <li class="tag">{{ tag_name }}</li>
+                            {% endfor %}
+                        </ul>
+                    {% endif %}
+                    <p class="favorite-row-tags">
+                        お気に入りタグ：
+                        {% for tag_name in novel.favorite_tags %}
+                            {% if tag_name in favorite_tags_filter %}
+                                {% set toggled_tags = favorite_tags_filter | reject("equalto", tag_name) | list %}
+                            {% else %}
+                                {% set toggled_tags = favorite_tags_filter + [tag_name] %}
+                            {% endif %}
+                            <a class="chip{% if tag_name in favorite_tags_filter %} chip-active{% endif %}" href="/favorites?q={{ keyword | urlencode }}&sort={{ sort_order }}{% for t in toggled_tags %}&favorite_tags={{ t | urlencode }}{% endfor %}">{% if tag_name in favorite_tags_filter %}<span class="visually-hidden">（選択中）</span>{% endif %}{{ tag_name }}</a>
+                        {% endfor %}
+                    </p>
+                    <div class="favorite-row-actions">
+                        <button type="button" class="favorite-edit-button" data-novel-id="{{ novel.novel_id }}" data-novel-title="{{ novel.title }}" data-tags="{{ novel.favorite_tags | join(',') }}">タグ編集</button>
+                        <form class="favorite-remove-form" action="/novel_favorites/toggle" method="post">
+                            <input type="hidden" name="novel_id" value="{{ novel.novel_id }}">
+                            <button class="favorite-button favorite-active" type="submit">★ 登録解除</button>
+                        </form>
+                    </div>
+                </li>
+            {% endfor %}
+        </ul>
+    {% elif keyword or favorite_tags_filter %}
+        <p class="no-results">該当するお気に入りが見つかりませんでした。</p>
+    {% else %}
+        <p class="search-hint">まだお気に入りはありません。検索結果の「☆ お気に入り」ボタンから登録できます。</p>
+    {% endif %}
+
+    {% if total_pages > 1 %}
+        <nav class="pagination" aria-label="ページ送り">
+            {% if current_page > 1 %}
+                <a class="page-link" href="/favorites?q={{ keyword | urlencode }}&sort={{ sort_order }}{% for t in favorite_tags_filter %}&favorite_tags={{ t | urlencode }}{% endfor %}&page={{ current_page - 1 }}">前のページ</a>
+            {% endif %}
+            {% for item in page_numbers %}
+                {% if item is none %}
+                    <span class="ellipsis" aria-hidden="true">…</span>
+                {% elif item == current_page %}
+                    <span class="current" aria-current="page">{{ item }}</span>
+                {% else %}
+                    <a class="page-link" href="/favorites?q={{ keyword | urlencode }}&sort={{ sort_order }}{% for t in favorite_tags_filter %}&favorite_tags={{ t | urlencode }}{% endfor %}&page={{ item }}">{{ item }}</a>
+                {% endif %}
+            {% endfor %}
+            {% if current_page < total_pages %}
+                <a class="page-link" href="/favorites?q={{ keyword | urlencode }}&sort={{ sort_order }}{% for t in favorite_tags_filter %}&favorite_tags={{ t | urlencode }}{% endfor %}&page={{ current_page + 1 }}">次のページ</a>
+            {% endif %}
+        </nav>
+    {% endif %}
+
+    <dialog id="favorite-tag-dialog" aria-labelledby="favorite-tag-dialog-title">
+        <h2 id="favorite-tag-dialog-title">お気に入りタグ編集</h2>
+        <p id="favorite-tag-dialog-novel-title"></p>
+        <form method="post" action="/novel_favorites/tags" id="favorite-tag-form">
+            <input type="hidden" name="novel_id" id="favorite-tag-novel-id">
+            <div class="field">
+                <label for="favorite-tags-input">お気に入りタグ</label>
+                <input type="text" id="favorite-tags-input" name="tags" aria-describedby="favorite-tags-help">
+                <span class="hint" id="favorite-tags-help">カンマ・読点・スペース区切りで複数指定できます。空欄で保存するとお気に入りを解除します。</span>
+            </div>
+            {% if all_tag_names %}
+                <div class="favorite-tag-suggestions">
+                    <span class="targets-label">登録済みタグ</span>
+                    <ul class="chips">
+                        {% for tag_name in all_tag_names %}
+                            <li><button type="button" class="chip fav-tag-suggest" data-tag="{{ tag_name }}">{{ tag_name }}</button></li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            {% endif %}
+            <div class="dialog-actions">
+                <button type="submit" class="dialog-button dialog-confirm">保存</button>
+                <button type="button" class="dialog-button" id="favorite-tag-cancel">キャンセル</button>
+            </div>
+        </form>
+    </dialog>
+
+    <script>
+        const dialog = document.getElementById("favorite-tag-dialog");
+        const novelTitleElement = document.getElementById("favorite-tag-dialog-novel-title");
+        const novelIdInput = document.getElementById("favorite-tag-novel-id");
+        const tagsInput = document.getElementById("favorite-tags-input");
+
+        document.querySelectorAll(".favorite-edit-button").forEach((button) => {
+            button.addEventListener("click", () => {
+                novelIdInput.value = button.dataset.novelId || "";
+                novelTitleElement.textContent = button.dataset.novelTitle || "";
+                tagsInput.value = button.dataset.tags || "";
+                dialog.showModal();
+            });
+        });
+
+        document.getElementById("favorite-tag-cancel").addEventListener("click", () => {
+            dialog.close();
+        });
+
+        document.querySelectorAll(".fav-tag-suggest").forEach((chip) => {
+            chip.addEventListener("click", () => {
+                const current = tagsInput.value.split(/[,、\s]+/).map((t) => t.trim()).filter(Boolean);
+                if (!current.includes(chip.dataset.tag)) {
+                    current.push(chip.dataset.tag);
+                }
+                tagsInput.value = current.join(",");
+                tagsInput.focus();
+            });
+        });
+    </script>
+</body>
+</html>

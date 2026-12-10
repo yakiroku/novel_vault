@@ -117,6 +117,12 @@
                     <p class="posted-at">投稿日: {{ result.posted_at }}</p>
                     <footer class="result-actions">
                         <p><a class="chapter-link-button" href="/chapter/{{ result.id }}">保存された本文を読む</a></p>
+                        {% if not novel_id %}
+                        <form class="favorite-form" action="/novel_favorites/toggle" method="post">
+                            <input type="hidden" name="novel_id" value="{{ result.novel_id }}">
+                            <button class="favorite-button{% if result.is_favorite %} favorite-active{% endif %}" type="submit" aria-pressed="{{ 'true' if result.is_favorite else 'false' }}" aria-label="{{ result.title }} をお気に入り">{{ '★ お気に入り' if result.is_favorite else '☆ お気に入り' }}</button>
+                        </form>
+                        {% endif %}
                         <form class="exclude-form" action="/exclude" method="post" data-novel-title="{{ result.title }}">
                             <input type="hidden" name="novel_id" value="{{ result.novel_id }}">
                             <button class="exclude-button" type="submit">今後検索しない</button>
@@ -299,6 +305,28 @@
                 suggestions.hidden = true;
             }
         });
+        // お気に入りトグル（画面遷移なしでボタンの状態を更新する）
+        document.querySelectorAll(".favorite-form").forEach((form) => {
+            form.addEventListener("submit", async (event) => {
+                event.preventDefault();
+                try {
+                    const response = await fetch(form.action, {
+                        method: "POST",
+                        body: new FormData(form),
+                        headers: { "X-Requested-With": "XMLHttpRequest" },
+                    });
+                    if (!response.ok) throw new Error(`favorite toggle failed: ${response.status}`);
+                    const data = await response.json();
+                    const button = form.querySelector(".favorite-button");
+                    button.classList.toggle("favorite-active", data.favorited);
+                    button.setAttribute("aria-pressed", data.favorited ? "true" : "false");
+                    button.textContent = data.favorited ? "★ お気に入り" : "☆ お気に入り";
+                } catch {
+                    alert("お気に入りの更新に失敗しました。");
+                }
+            });
+        });
+
         // 「今後検索しない」確認ダイアログと画面遷移なしの除外
         const excludeDialog = document.getElementById("exclude-dialog");
         const excludeDialogTitle = document.getElementById("exclude-dialog-novel-title");
