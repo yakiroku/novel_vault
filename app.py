@@ -359,6 +359,95 @@ def search():
                         "posted_at": chapter.posted_at.strftime("%Y-%m-%d %H:%M"),
                     })
 
+        elif novel_id_filter:
+            # 小説で絞り込み中はキーワードが無くてもその小説の全章を閲覧できる
+            try:
+                browse_novel_id = int(novel_id_filter)
+            except ValueError:
+                browse_novel_id = None
+
+            if browse_novel_id is not None:
+                total_results = session.execute(
+                    select(func.count(distinct(ChapterModel.id)))
+                    .select_from(ChapterModel)
+                    .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
+                    .filter(
+                        NovelModel.excluded == False,
+                        ChapterModel.novel_id == browse_novel_id,
+                    )
+                ).scalar() or 0
+                total_pages = ceil(total_results / RESULTS_PER_PAGE)
+
+                if sort_order == "asc":
+                    browse_order = asc(ChapterModel.posted_at)
+                elif sort_order == "random":
+                    browse_order = func.random()
+                elif sort_order == "id_asc":
+                    browse_order = asc(ChapterModel.id)
+                else:
+                    browse_order = desc(ChapterModel.posted_at)
+
+                chapters = session.execute(
+                    select(ChapterModel)
+                    .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
+                    .filter(
+                        NovelModel.excluded == False,
+                        ChapterModel.novel_id == browse_novel_id,
+                    )
+                    .order_by(browse_order)
+                    .limit(RESULTS_PER_PAGE)
+                    .offset((page - 1) * RESULTS_PER_PAGE)
+                ).scalars().all()
+
+                if chapters:
+                    browse_novel = chapters[0].novel
+                    browse_tag_names = sorted(
+                        session.execute(
+                            select(TagModel.name)
+                            .join(NovelTagModel, NovelTagModel.tag_id == TagModel.id)
+                            .filter(NovelTagModel.novel_id == browse_novel_id)
+                        ).scalars().all()
+                    )
+                    chapter_ids = [chapter.id for chapter in chapters]
+                    first_paragraph_subquery = (
+                        select(
+                            ParagraphModel.chapter_id.label("chapter_id"),
+                            func.min(ParagraphModel.id).label("min_id"),
+                        )
+                        .filter(ParagraphModel.chapter_id.in_(chapter_ids))
+                        .group_by(ParagraphModel.chapter_id)
+                        .subquery()
+                    )
+                    first_paragraphs = {
+                        chapter_id: content
+                        for chapter_id, content in session.execute(
+                            select(ParagraphModel.chapter_id, ParagraphModel.content)
+                            .join(
+                                first_paragraph_subquery,
+                                ParagraphModel.id == first_paragraph_subquery.c.min_id,
+                            )
+                        ).all()
+                    }
+                    for chapter in chapters:
+                        snippet = (
+                            first_paragraphs.get(chapter.id, "")[:200]
+                            .replace("\n", " ")
+                            .strip()
+                        )
+                        search_results.append(
+                            {
+                                "novel_id": browse_novel.id,
+                                "title": browse_novel.title,
+                                "author": browse_novel.author,
+                                "tags": browse_tag_names,
+                                "chapter": chapter.title,
+                                "paragraphs": [{"content": snippet}] if snippet else [],
+                                "source_url": chapter.source_url,
+                                "id": chapter.id,
+                                "posted_at": chapter.posted_at.strftime("%Y-%m-%d %H:%M"),
+                            }
+                        )
+
     page_numbers, page_start, page_end = _pagination(
         page, total_pages, total_results, RESULTS_PER_PAGE
     )

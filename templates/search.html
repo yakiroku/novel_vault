@@ -94,7 +94,7 @@
         <div class="result-list">
             {% for result in results %}
                 <article class="result-card" data-novel-id="{{ result.novel_id }}">
-                    <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}">{{ result.title }}</a></h2>
+                    <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}" target="_blank" rel="noopener">{{ result.title }}<span class="visually-hidden">（新しいタブで開く）</span></a></h2>
                     <p class="meta">著者: {{ result.author }}</p>
                     {% if result.tags %}
                         <ul class="tags" aria-label="タグ">
@@ -122,6 +122,8 @@
         </div>
     {% elif keyword %}
         <p class="no-results">該当する結果が見つかりませんでした。</p>
+    {% elif novel_id %}
+        <p class="search-hint">この小説に登録されている章はありません。</p>
     {% else %}
         <p class="search-hint">キーワードを入力して検索してください。タグを指定すると、タグを含む小説に絞り込めます。</p>
     {% endif %}
