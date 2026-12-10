@@ -416,15 +416,14 @@ def show_chapter(id):
         chapter_service = ChapterService(session)
         chapter = chapter_service.get_by_id(id)
 
-    # 該当の章が見つからない場合は404エラーを返す
-    # if chapter is None:
-    #     abort(404)
-        if chapter is not None and chapter.paragraphs is not None:
-            chapter.content = break_text_by_punctuation(chapter.paragraphs)
-        # app.logger.debug(chapter.content)
+        paragraphs = (
+            [paragraph.content for paragraph in chapter.paragraphs]
+            if chapter is not None and chapter.paragraphs is not None
+            else []
+        )
 
     # 取得した章をテンプレートに渡して表示
-    return render_template("chapter.html", chapter=chapter)
+    return render_template("chapter.html", chapter=chapter, paragraphs=paragraphs)
 
 @app.route("/excluded_novels")
 def excluded_novels():
@@ -646,15 +645,6 @@ def pdf_upload():
         "sample_truncated": len(first_page) > 1000,
     }
     return _render_pdf_upload(form=form, preview=preview)
-
-
-def break_text_by_punctuation(paragraphs: list[ParagraphModel]) -> str:
-    text = ""
-    for paragraph in paragraphs:
-        # 句読点（。や、）で文章を区切り、改行を挿入する
-        # ここでは「。」や「,」の後に改行を挿入する
-        text += re.sub(r"([。」])", r"\1\n", paragraph.content)
-    return text
 
 
 if __name__ == "__main__":

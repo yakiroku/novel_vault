@@ -3,22 +3,30 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ chapter.title }}</title>
+    <title>{{ chapter.title if chapter else "章が見つかりません" }}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
     {% set menu_page = "chapter" %}
     {% include "_header.html" %}
-    <h1 class="page-title">{{ chapter.title }}</h1>
-    <p><strong>投稿日時:</strong> {{ chapter.posted_at }}</p>
-    {% if chapter.source_url[:4] == "http" %}
-        <p><strong>元のサイト:</strong> <a href="{{ chapter.source_url }}" target="_blank" rel="noopener">{{ chapter.source_url }}</a></p>
+
+    {% if chapter %}
+        <article class="novel-card">
+            <h1 class="page-title">{{ chapter.title }}</h1>
+            <p class="meta">投稿日時: {{ chapter.posted_at }}</p>
+            {% if chapter.source_url[:4] == "http" %}
+                <p class="meta">元のサイト: <a href="{{ chapter.source_url }}" target="_blank" rel="noopener">{{ chapter.source_url }}</a></p>
+            {% else %}
+                <p class="meta">ソース: {{ chapter.source_url }}</p>
+            {% endif %}
+            <div class="novel-body">
+                {% for paragraph in paragraphs %}
+                    <p>{{ paragraph }}</p>
+                {% endfor %}
+            </div>
+        </article>
     {% else %}
-        <p><strong>ソース:</strong> {{ chapter.source_url }}</p>
+        <p class="search-hint">章が見つかりませんでした。</p>
     {% endif %}
-    <div>
-        <h2>コンテンツ</h2>
-        <pre>{{ chapter.content }}</pre>
-    </div>
 </body>
 </html>
