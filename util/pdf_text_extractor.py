@@ -63,6 +63,8 @@ class PdfTextExtractor:
 
         縦書きでは文章が右の列から左へ進むため、ブロックと行を
         x座標の降順（右から左）に並べ替えてから結合する。
+        1ブロックが縦1列に相当し、行が1文字ずつ返るPDFがあるため、
+        ブロック内は改行なしで連結し、ブロック間だけを改行で区切る。
         """
         blocks = [
             block
@@ -71,20 +73,43 @@ class PdfTextExtractor:
         ]
         blocks.sort(key=lambda b: (-round(b["bbox"][0]), b["bbox"][1]))
 
-        lines: list[str] = []
+        texts: list[str] = []
         for block in blocks:
             block_lines = sorted(
                 block["lines"], key=lambda line: (-round(line["bbox"][0]), line["bbox"][1])
             )
-            for line in block_lines:
-                text = "".join(span["text"] for span in line["spans"])
-                if text.strip():
-                    lines.append(text)
+            text = "".join(
+                "".join(span["text"] for span in line["spans"]) for line in block_lines
+            ).strip()
+            if text:
+                texts.append(text)
 
-        return "\n".join(lines)
+        return "\n".join(texts)
 
     @staticmethod
     def _normalize(text: str) -> str:
-        text = "\n".join(line.rstrip() for line in text.splitlines())
+        lines = [line.rstrip() for line in text.splitlines()]
+
+        # 1文字だけの行が連続する場合は連結する（文字単位で改行されるPDF対策）。
+        # 孤立した1文字行（ページ番号など）はそのまま残す。
+        merged: list[str] = []
+        run: list[str] = []
+
+        def flush_run() -> None:
+            if len(run) >= 3:
+                merged.append("".join(run))
+            else:
+                merged.extend(run)
+            run.clear()
+
+        for line in lines:
+            if len(line.strip()) == 1:
+                run.append(line.strip())
+            else:
+                flush_run()
+                merged.append(line)
+        flush_run()
+
+        text = "\n".join(merged)
         text = re.sub(r"\n{3,}", "\n\n", text)
         return text.strip()
