@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from models.chapter_history_model import ChapterHistoryModel
 from models.chapter_model import ChapterModel
 from repositories.services.paragraph_service import ParagraphService
+from util.text_similarity import is_substantial_change
 
 
 class ChapterQueries:
@@ -44,15 +45,18 @@ class ChapterQueries:
                     raise
 
         if not is_new:
-            history = ChapterHistoryModel(
-                chapter_id=chapter.id,
-                title=chapter.title,
-                content=paragragh_service.chapter_content(chapter_id=chapter.id),
-                posted_at=chapter.posted_at,
-            )
+            # 微修正の履歴は保存せず、大胆な変更のときだけ旧本文を履歴として残す
+            old_content = paragragh_service.chapter_content(chapter_id=chapter.id)
+            if is_substantial_change(old_content, content):
+                history = ChapterHistoryModel(
+                    chapter_id=chapter.id,
+                    title=chapter.title,
+                    content=old_content,
+                    posted_at=chapter.posted_at,
+                )
 
-            self.session.add(history)
-            self.session.flush()
+                self.session.add(history)
+                self.session.flush()
 
             chapter.title = title
             chapter.posted_at = posted_at

@@ -1,0 +1,81 @@
+name: prune-histories
+
+# 章履歴の微修正分を削除する1回限りの手動実行用ワークフロー。
+# 実行を直列化する。
+# concurrencyグループを共有する。
+on:
+  workflow_dispatch:
+    inputs:
+      execute:
+        description: "実際に削除する（未チェック時はドライランで件数のみ表示）"
+        type: boolean
+        default: false
+      export:
+        description: "削除前に履歴をJSONLとして退避しArtifactsに保存する"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: run-script
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+
+    env:
+      TIDB_DB_USER: ${{ secrets.TIDB_DB_USER }}
+      TIDB_DB_PASS: ${{ secrets.TIDB_DB_PASS }}
+      TIDB_DB_HOST: ${{ secrets.TIDB_DB_HOST }}
+      TIDB_DB_NAME: ${{ secrets.TIDB_DB_NAME }}
+      TIDB_DB_PORT: ${{ secrets.TIDB_DB_PORT }}
+      TIDB_DB_CA: ${{ secrets.TIDB_DB_CA }}
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Disable run_script during prune
+        run: gh workflow disable main.yml
+
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install -U pip
+          pip install -r requirements.txt
+
+      - name: Prune chapter histories
+        run: |
+          if [ "${{ inputs.execute }}" = "true" ]; then
+            if [ "${{ inputs.export }}" = "true" ]; then
+              python scripts/prune_chapter_histories.py --execute --export-to pruned-histories.jsonl
+            else
+              python scripts/prune_chapter_histories.py --execute
+            fi
+          else
+            python scripts/prune_chapter_histories.py
+          fi
+
+      - name: Upload exported histories
+        if: ${{ inputs.execute && inputs.export }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pruned-histories
+          path: pruned-histories.jsonl
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Re-enable run_script
+        if: always()
+        run: gh workflow enable main.yml
