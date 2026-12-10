@@ -65,6 +65,15 @@ class NovelService:
         """
         self.query.exclude_novel(novel_id)
 
+    def restore_novel(self, novel_id: int) -> None:
+        """
+        指定された小説の除外フラグを解除する。
+
+        :param session: データベースセッション
+        :param novel_id: 除外を解除する小説のID
+        """
+        self.query.restore_novel(novel_id)
+
     def delete_novel(self, novel_id: int) -> None:
         """
         指定された小説を削除する。

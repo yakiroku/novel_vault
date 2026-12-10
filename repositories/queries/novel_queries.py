@@ -101,6 +101,11 @@ class NovelQueries:
         if novel:
             novel.excluded = True
 
+    def restore_novel(self, novel_id: int) -> None:
+        novel = self.session.get(NovelModel, novel_id)
+        if novel:
+            novel.excluded = False
+
     def delete_novel(self, novel_id: int) -> None:
         novel = self.session.get(NovelModel, novel_id)
         if novel:

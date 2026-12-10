@@ -298,6 +298,17 @@ def exclude_novel():
     # 元の検索結果ページにリダイレクト
     return redirect(request.referrer)
 
+@app.route("/restore_novel", methods=["POST"])
+def restore_novel():
+    novel_id = request.form.get("novel_id")
+    if novel_id is not None:
+        with DBSessionManager.auto_commit_session() as session:
+            novel_service = NovelService(session)
+            novel_service.restore_novel(int(novel_id))
+
+    # 除外一覧ページにリダイレクト
+    return redirect(request.referrer or "/excluded_novels")
+
 # @app.route("/novel_favorites", methods=["POST"])
 # def novel_favorites():
 #     novel_id = request.form.get("novel_id")

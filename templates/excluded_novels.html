@@ -2,44 +2,48 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>除外された小説一覧</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>除外した小説一覧</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <h1>除外された小説一覧</h1>
+    <header class="site-header">
+        <h1>除外した小説一覧</h1>
+        <nav aria-label="その他の機能">
+            <a href="/">小説検索</a>
+            <a href="/pdf_upload">PDFを登録</a>
+        </nav>
+    </header>
+
     {% if novels %}
-        <table border="1">
-            <thead>
-                <tr>
-                    <th>ID</th>
-                    <th>タイトル</th>
-                    <th>著者</th>
-                    <th>説明</th>
-                    <th>タグ</th>
-                    <th>サイト</th>
-                    <th>最終更新日</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for novel in novels %}
-                    <tr>
-                        <td>{{ novel.id }}</td>
-                        <td>{{ novel.title }}</td>
-                        <td>{{ novel.author }}</td>
-                        <td>{{ novel.description }}</td>
-                        <td>
+        <div class="result-list">
+            {% for novel in novels %}
+                <article class="result-card">
+                    <h2>{{ novel.title }}</h2>
+                    <p class="meta">著者: {{ novel.author }}</p>
+                    {% if novel.description %}
+                        <p>{{ novel.description | truncate(200) }}</p>
+                    {% endif %}
+                    {% if novel.novel_tags %}
+                        <ul class="tags" aria-label="タグ">
                             {% for novel_tag in novel.novel_tags %}
-                                {{ novel_tag.tag.name }}{% if not loop.last %}, {% endif %}
+                                <li class="tag">{{ novel_tag.tag.name }}</li>
                             {% endfor %}
-                        </td>
-                        <td>{{ novel.site }}</td>
-                        <td>{{ novel.last_posted_at }}</td>
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+                        </ul>
+                    {% endif %}
+                    <p class="meta">サイト: {{ novel.site }} / ID: {{ novel.id }}</p>
+                    <p class="posted-at">最終更新日: {{ novel.last_posted_at }}</p>
+                    <footer class="result-actions">
+                        <form class="exclude-form" action="/restore_novel" method="post">
+                            <input type="hidden" name="novel_id" value="{{ novel.id }}">
+                            <button class="restore-button" type="submit">除外を解除</button>
+                        </form>
+                    </footer>
+                </article>
+            {% endfor %}
+        </div>
     {% else %}
-        <p>除外された小説はありません。</p>
+        <p class="search-hint">除外した小説はありません。</p>
     {% endif %}
 </body>
 </html>

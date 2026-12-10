@@ -51,6 +51,12 @@ a:hover {
     font-size: 1.75rem;
 }
 
+.site-header nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+}
+
 .site-header nav a {
     font-weight: 600;
     text-decoration: none;
@@ -273,7 +279,8 @@ a:hover {
     margin: 0;
 }
 
-.exclude-button {
+.exclude-button,
+.restore-button {
     font: inherit;
     font-size: 0.9rem;
     padding: 0.375rem 0.75rem;
@@ -285,7 +292,8 @@ a:hover {
     cursor: pointer;
 }
 
-.exclude-button:hover {
+.exclude-button:hover,
+.restore-button:hover {
     background: var(--surface-muted);
 }
 
