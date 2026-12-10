@@ -342,12 +342,26 @@ def show_chapter(id):
 @app.route("/excluded_novels")
 def excluded_novels():
     """
-    除外された小説一覧を表示する
+    除外された小説一覧を表示する（キーワード検索・ページング付き）
     """
+    keyword = request.values.get("q", "").strip()
+    page = int(request.values.get("page", 1))
+    offset_val = (page - 1) * RESULTS_PER_PAGE
+
     with DBSessionManager.session() as session:
         novel_service = NovelService(session)
-        novels = novel_service.excluded_novels()
-    return render_template("excluded_novels.html", novels=novels)
+        novels, total_results = novel_service.search_excluded_novels(
+            keyword, RESULTS_PER_PAGE, offset_val
+        )
+
+    total_pages = ceil(total_results / RESULTS_PER_PAGE)
+    return render_template(
+        "excluded_novels.html",
+        novels=novels,
+        keyword=keyword,
+        current_page=page,
+        total_pages=total_pages,
+    )
 
 def _render_pdf_upload(error=None, form=None, result=None, status=200):
     if form is None:

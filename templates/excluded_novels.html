@@ -15,6 +15,20 @@
         </nav>
     </header>
 
+    <search>
+        <form class="search-form" action="/excluded_novels" method="get" aria-labelledby="excluded-search-heading">
+            <h2 id="excluded-search-heading" class="visually-hidden">検索条件</h2>
+            <div class="search-row">
+                <div class="field-grow">
+                    <label for="q">キーワード</label>
+                    <input type="search" id="q" name="q" value="{{ keyword }}" placeholder="タイトル・著者・タグなどから検索" aria-describedby="excluded-q-help">
+                </div>
+                <button class="search-submit" type="submit">検索</button>
+            </div>
+            <span class="hint" id="excluded-q-help">除外した小説のタイトル、著者、説明、タグから検索します。</span>
+        </form>
+    </search>
+
     {% if novels %}
         <div class="result-list">
             {% for novel in novels %}
@@ -42,8 +56,22 @@
                 </article>
             {% endfor %}
         </div>
+    {% elif keyword %}
+        <p class="no-results">該当する結果が見つかりませんでした。</p>
     {% else %}
         <p class="search-hint">除外した小説はありません。</p>
+    {% endif %}
+
+    {% if total_pages > 1 %}
+        <nav class="pagination" aria-label="ページ送り">
+            {% if current_page > 1 %}
+                <a href="/excluded_novels?q={{ keyword | urlencode }}&page={{ current_page - 1 }}">前のページ</a>
+            {% endif %}
+            <span>ページ {{ current_page }} / {{ total_pages }}</span>
+            {% if current_page < total_pages %}
+                <a href="/excluded_novels?q={{ keyword | urlencode }}&page={{ current_page + 1 }}">次のページ</a>
+            {% endif %}
+        </nav>
     {% endif %}
 </body>
 </html>

@@ -86,3 +86,8 @@ class NovelService:
 
     def excluded_novels(self) -> list[NovelModel]:
         return self.query.excluded_novels()
+
+    def search_excluded_novels(
+        self, keyword: str, limit: int, offset: int
+    ) -> tuple[list[NovelModel], int]:
+        return self.query.search_excluded_novels(keyword, limit, offset)
