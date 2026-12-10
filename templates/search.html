@@ -37,10 +37,15 @@
         </div>
         <span class="hint" id="q-help">チェックした検索対象のいずれかにキーワードが一致する結果を表示します。</span>
 
-        <div class="saved-searches" id="saved-searches" hidden>
+        <div class="saved-searches" id="saved-searches">
             <span class="targets-label" id="saved-searches-label">よく使う検索</span>
             <ul class="chips" id="saved-search-list" aria-labelledby="saved-searches-label"></ul>
+            <p class="hint" id="saved-search-empty">キーワードやタグを入力して「現在の検索を保存」を押すと、ワンクリックで再検索できるようここに残ります。ふだん使うキーワードは自動で「よく使うキーワード」に並びます。</p>
             <button type="button" class="save-search-button" id="save-current-search">現在の検索を保存</button>
+        </div>
+        <div class="frequent-keywords" id="frequent-keywords" hidden>
+            <span class="targets-label" id="frequent-keywords-label">よく使うキーワード</span>
+            <ul class="chips" id="frequent-keyword-list" aria-labelledby="frequent-keywords-label"></ul>
         </div>
 
         <fieldset>
@@ -178,11 +183,10 @@
             }
         };
         const renderSavedSearches = () => {
-            const wrapper = document.getElementById("saved-searches");
             const listElement = document.getElementById("saved-search-list");
             const saved = loadSavedSearches();
             listElement.replaceChildren();
-            wrapper.hidden = saved.length === 0;
+            document.getElementById("saved-search-empty").hidden = saved.length > 0;
             saved.forEach((preset, index) => {
                 const item = document.createElement("li");
                 item.className = "chip-item";
@@ -321,6 +325,84 @@
                 alert("除外に失敗しました。");
             }
         });
+
+        // よく使うキーワード（検索したキーワードを数えて上位を表示する）
+        const KEYWORD_HISTORY_KEY = "novel-vault:keyword-history";
+        const MAX_KEYWORD_HISTORY = 50;
+        const loadKeywordHistory = () => {
+            try {
+                const parsed = JSON.parse(localStorage.getItem(KEYWORD_HISTORY_KEY));
+                return Array.isArray(parsed) ? parsed : [];
+            } catch {
+                return [];
+            }
+        };
+        const persistKeywordHistory = (list) => {
+            try {
+                localStorage.setItem(KEYWORD_HISTORY_KEY, JSON.stringify(list));
+            } catch {}
+        };
+        const recordKeyword = (keyword) => {
+            const trimmed = keyword.trim();
+            if (!trimmed) return;
+            const history = loadKeywordHistory();
+            const existing = history.find((entry) => entry.keyword === trimmed);
+            if (existing) {
+                existing.count += 1;
+                existing.lastUsed = Date.now();
+            } else {
+                history.push({ keyword: trimmed, count: 1, lastUsed: Date.now() });
+            }
+            history.sort((a, b) => b.count - a.count || b.lastUsed - a.lastUsed);
+            persistKeywordHistory(history.slice(0, MAX_KEYWORD_HISTORY));
+        };
+        const buildSearchUrl = (keyword) => {
+            const params = new URLSearchParams();
+            const novelId = document.querySelector('input[name="novel_id"]');
+            if (novelId) params.set("novel_id", novelId.value);
+            params.set("q", keyword);
+            params.set("tags", document.getElementById("tags").value);
+            document.querySelectorAll('input[name="targets"]:checked').forEach((input) => {
+                params.append("targets", input.value);
+            });
+            params.set("sort", document.getElementById("sort").value);
+            return `${location.pathname}?${params.toString()}`;
+        };
+        const renderFrequentKeywords = () => {
+            const wrapper = document.getElementById("frequent-keywords");
+            const listElement = document.getElementById("frequent-keyword-list");
+            const top = loadKeywordHistory()
+                .sort((a, b) => b.count - a.count || b.lastUsed - a.lastUsed)
+                .slice(0, 8);
+            listElement.replaceChildren();
+            wrapper.hidden = top.length === 0;
+            top.forEach((entry) => {
+                const item = document.createElement("li");
+                item.className = "chip-item";
+                const link = document.createElement("a");
+                link.className = "chip";
+                link.href = buildSearchUrl(entry.keyword);
+                link.textContent = entry.keyword;
+                link.addEventListener("click", () => recordKeyword(entry.keyword));
+                const remove = document.createElement("button");
+                remove.type = "button";
+                remove.className = "chip-delete";
+                remove.textContent = "×";
+                remove.setAttribute("aria-label", `${entry.keyword} を削除`);
+                remove.addEventListener("click", () => {
+                    persistKeywordHistory(
+                        loadKeywordHistory().filter((e) => e.keyword !== entry.keyword)
+                    );
+                    renderFrequentKeywords();
+                });
+                item.append(link, remove);
+                listElement.append(item);
+            });
+        };
+        document.querySelector("form.search-form")?.addEventListener("submit", () => {
+            recordKeyword(document.getElementById("q").value);
+        });
+        renderFrequentKeywords();
     </script>
 </body>
 </html>

@@ -352,6 +352,7 @@ pre {
 }
 
 .popular-tags,
+.frequent-keywords,
 .saved-searches {
     margin-block-start: 1rem;
 }
@@ -454,6 +455,10 @@ pre {
     color: var(--text-muted);
     font-size: 0.875rem;
     font-weight: 400;
+}
+
+.search-form .hint[hidden] {
+    display: none;
 }
 
 .search-submit {
