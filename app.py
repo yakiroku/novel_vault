@@ -18,6 +18,7 @@ from models.tag_model import TagModel
 from repositories.services.chapter_service import ChapterService
 # from repositories.services.novel_favorite_service import NovelFavoriteService
 from repositories.services.novel_service import NovelService
+from repositories.services.mhtml_import_service import MhtmlImportService
 from repositories.services.pdf_import_service import PdfImportService
 
 # Flask アプリケーションの初期化a
@@ -770,6 +771,62 @@ def pdf_upload():
         "sample_truncated": len(first_page) > 1000,
     }
     return _render_pdf_upload(form=form, preview=preview)
+
+
+def _render_mhtml_upload(error=None, form=None, result=None, status=200):
+    if form is None:
+        form = {"title": "", "author": "", "description": "", "tags": ""}
+    return (
+        render_template("mhtml_upload.html", error=error, form=form, result=result),
+        status,
+    )
+
+
+@app.route("/mhtml_upload", methods=["GET", "POST"])
+def mhtml_upload():
+    if request.method == "GET":
+        return _render_mhtml_upload()
+
+    form = {
+        "title": request.form.get("title", ""),
+        "author": request.form.get("author", ""),
+        "description": request.form.get("description", ""),
+        "tags": request.form.get("tags", ""),
+    }
+
+    uploaded = request.files.get("mhtml_file")
+    if uploaded is None or not uploaded.filename:
+        return _render_mhtml_upload(
+            error="MHTML / HTMLファイルを選択してください。", form=form, status=400
+        )
+    if not uploaded.filename.lower().endswith((".mhtml", ".mht", ".html", ".htm")):
+        return _render_mhtml_upload(
+            error="MHTMLファイル（.mhtml / .mht）またはHTMLファイル（.html / .htm）を選択してください。",
+            form=form,
+            status=400,
+        )
+
+    try:
+        with DBSessionManager.auto_commit_session() as session:
+            result = MhtmlImportService(session).import_mhtml(
+                uploaded.read(),
+                filename=uploaded.filename,
+                title=form["title"],
+                author=form["author"],
+                description=form["description"],
+                tags=form["tags"],
+            )
+    except ValueError as e:
+        return _render_mhtml_upload(error=str(e), form=form, status=400)
+    except Exception:
+        app.logger.exception("MHTMLの登録に失敗しました")
+        return _render_mhtml_upload(
+            error="MHTMLの登録に失敗しました。しばらくしてからもう一度お試しください。",
+            form=form,
+            status=500,
+        )
+
+    return _render_mhtml_upload(form=form, result=result)
 
 
 if __name__ == "__main__":
