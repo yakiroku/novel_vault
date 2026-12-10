@@ -87,24 +87,29 @@ class NocturneScraper(NovelScraperInterface):
                 1970, 1, 1, 0, 0, 0, tzinfo=LOCAL_TZ
             )  # フォーマットが合わない場合はNoneにする
 
-        novel_code = self.extract_identifier_from_url(self.novel.source_url)
-        novel_view_url = f"{EnvConfigLoader.get_variable("NOCTURNE_NOVEL_VIEW_URL")}{novel_code}"
-        response = NocturneHelper.request(novel_view_url)
-        if response.status_code == 404:
-            return None
-        response.raise_for_status()
+        # 最終更新日時がDBの値と変わっていない場合は作品情報ページ（infotop）を取得しない
+        # 投稿なしに完結状態だけが変わるケースの検知は次回投稿時まで遅れるが、大半の未更新小説で1リクエストを省略できる
+        if self.novel.last_posted_at.astimezone(LOCAL_TZ) >= last_posted_at_datetime:
+            completed = self.novel.completed
+        else:
+            novel_code = self.extract_identifier_from_url(self.novel.source_url)
+            novel_view_url = f"{EnvConfigLoader.get_variable("NOCTURNE_NOVEL_VIEW_URL")}{novel_code}"
+            response = NocturneHelper.request(novel_view_url)
+            if response.status_code == 404:
+                return None
+            response.raise_for_status()
 
-        # BeautifulSoupを使ってHTMLを解析
-        soup = BeautifulSoup(response.text, "html.parser")
+            # BeautifulSoupを使ってHTMLを解析
+            soup = BeautifulSoup(response.text, "html.parser")
 
-        # ノベルタイプを取得
-        completed = False
-        novel_type = soup.select_one(".p-infotop-type__type")
-        novel_type = novel_type.text.strip() if novel_type else ""
+            # ノベルタイプを取得
+            completed = False
+            novel_type = soup.select_one(".p-infotop-type__type")
+            novel_type = novel_type.text.strip() if novel_type else ""
 
-        logger.info(novel_type)
-        if novel_type == "完結済" or novel_type == "短編":
-            completed = True
+            logger.info(novel_type)
+            if novel_type == "完結済" or novel_type == "短編":
+                completed = True
 
         return NovelMetadata(
             title=title,
