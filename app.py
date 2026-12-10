@@ -73,6 +73,16 @@ def search():
         all_tags = session.execute(
             select(TagModel.name).order_by(asc(TagModel.name))
         ).scalars().all()
+        # よく使うタグ（除外されていない小説での利用数が多い順）
+        popular_tags = session.execute(
+            select(TagModel.name)
+            .join(NovelTagModel, NovelTagModel.tag_id == TagModel.id)
+            .join(NovelModel, NovelModel.id == NovelTagModel.novel_id)
+            .filter(NovelModel.excluded == False)
+            .group_by(TagModel.name)
+            .order_by(desc(func.count(NovelTagModel.novel_id)), asc(TagModel.name))
+            .limit(20)
+        ).scalars().all()
 
         if keyword:
             # キーワードが一致する章IDを集める。
@@ -310,7 +320,9 @@ def search():
         total_pages=total_pages,
         novel_id=novel_id_filter,
         tags=tags_filter_raw,
+        tag_filter_list=tag_names_filter,
         all_tags=all_tags,
+        popular_tags=popular_tags,
         selected_targets=selected_targets,
         page_numbers=page_numbers,
         page_start=page_start,

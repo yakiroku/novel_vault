@@ -172,7 +172,8 @@ class PdfImportService:
         seen: set[str] = set()
         result: list[str] = []
         for tag in raw_tags:
-            tag = tag.strip()
+            # ハッシュタグ表記の「#タグ」「＃タグ」もタグ名として扱う
+            tag = tag.strip().lstrip("#＃").strip()
             if tag and tag not in seen:
                 seen.add(tag)
                 result.append(tag)
