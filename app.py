@@ -1,7 +1,7 @@
 import re
 from typing import Any
 from flask import Flask, redirect, request, render_template
-from sqlalchemy import and_, distinct, func, or_, select, desc, asc
+from sqlalchemy import distinct, func, or_, select, union, desc, asc
 from math import ceil
 from db.db_session_manager import DBSessionManager
 from models import ChapterModel
@@ -33,6 +33,14 @@ def search():
     novel_id_filter = request.values.get("novel_id")
     tags_filter_raw = request.values.get("tags", "")
     tag_names_filter = PdfImportService._normalize_tags(tags_filter_raw)
+    # 検索対象（未選択の場合は本文のみをデフォルトにする）
+    selected_targets = [
+        t
+        for t in request.values.getlist("targets")
+        if t in ("body", "novel_title", "author", "chapter_title")
+    ]
+    if not selected_targets:
+        selected_targets = ["body"]
 
     search_results = []
     total_pages = 0
@@ -43,13 +51,37 @@ def search():
         ).scalars().all()
 
         if keyword:
-            # キーワードは本文だけでなくタイトル・著者・章タイトルにも一致させる
-            keyword_filter = or_(
-                ParagraphModel.content.like(f"%{keyword}%"),
-                NovelModel.title.like(f"%{keyword}%"),
-                NovelModel.author.like(f"%{keyword}%"),
-                ChapterModel.title.like(f"%{keyword}%"),
-            )
+            # キーワードが一致する章IDを集める。
+            # 本文一致とタイトル・著者・章タイトル一致を1つのクエリでOR結合すると
+            # 巨大なparagraphsとの結合が膨れ上がりTiDBのメモリ制限(8176)を超えるため、
+            # 選択された項目ごとに別々に求めてUNIONする
+            match_subqueries = []
+            if "body" in selected_targets:
+                match_subqueries.append(
+                    select(ParagraphModel.chapter_id.label("chapter_id"))
+                    .filter(ParagraphModel.content.like(f"%{keyword}%"))
+                    .distinct()
+                )
+
+            title_conditions = []
+            if "novel_title" in selected_targets:
+                title_conditions.append(NovelModel.title.like(f"%{keyword}%"))
+            if "author" in selected_targets:
+                title_conditions.append(NovelModel.author.like(f"%{keyword}%"))
+            if "chapter_title" in selected_targets:
+                title_conditions.append(ChapterModel.title.like(f"%{keyword}%"))
+            if title_conditions:
+                match_subqueries.append(
+                    select(ChapterModel.id.label("chapter_id"))
+                    .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
+                    .filter(or_(*title_conditions))
+                    .distinct()
+                )
+
+            if len(match_subqueries) == 1:
+                matched_chapter_ids = match_subqueries[0].subquery()
+            else:
+                matched_chapter_ids = union(*match_subqueries).subquery()
 
             # タグ絞り込み（複数指定時はすべて含む小説に絞るAND条件）
             tag_novel_subquery = None
@@ -66,17 +98,13 @@ def search():
             # 巨大なデータを取得しないので、ここは軽量です
             count_stmt = (
                 select(func.count(distinct(ChapterModel.id)))
+                .select_from(ChapterModel)
                 .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
-                .join(ParagraphModel, ParagraphModel.chapter_id == ChapterModel.id)
-                # タグなしの小説も検索対象にするため左結合にする
-                .outerjoin(NovelTagModel, NovelTagModel.novel_id == NovelModel.id)
-                .outerjoin(TagModel, TagModel.id == NovelTagModel.tag_id)
-                .filter(
-                    and_(
-                        NovelModel.excluded == False,
-                        keyword_filter,
-                    )
+                .join(
+                    matched_chapter_ids,
+                    matched_chapter_ids.c.chapter_id == ChapterModel.id,
                 )
+                .filter(NovelModel.excluded == False)
             )
             if novel_id_filter:
                 count_stmt = count_stmt.filter(ChapterModel.novel_id == int(novel_id_filter))
@@ -117,16 +145,13 @@ def search():
             id_stmt = (
                 select(*columns_to_select)
                 .distinct()
+                .select_from(ChapterModel)
                 .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
-                .join(ParagraphModel, ParagraphModel.chapter_id == ChapterModel.id)
-                .outerjoin(NovelTagModel, NovelTagModel.novel_id == NovelModel.id)
-                .outerjoin(TagModel, TagModel.id == NovelTagModel.tag_id)
-                .filter(
-                    and_(
-                        NovelModel.excluded == False,
-                        keyword_filter,
-                    )
+                .join(
+                    matched_chapter_ids,
+                    matched_chapter_ids.c.chapter_id == ChapterModel.id,
                 )
+                .filter(NovelModel.excluded == False)
                 .order_by(order_by)
                 .limit(RESULTS_PER_PAGE)
                 .offset(offset_val)
@@ -259,6 +284,7 @@ def search():
         novel_id=novel_id_filter,
         tags=tags_filter_raw,
         all_tags=all_tags,
+        selected_targets=selected_targets,
     )
 
 @app.route("/exclude", methods=["POST"])

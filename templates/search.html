@@ -26,7 +26,7 @@
             <div class="field-grow">
                 <label for="q">キーワード</label>
                 <input type="search" id="q" name="q" placeholder="本文・タイトル・著者・章タイトルから検索" value="{{ keyword }}" aria-describedby="q-help">
-                <span class="hint" id="q-help">小説タイトル、著者名、章タイトル、本文のいずれかに一致する結果を表示します。</span>
+                <span class="hint" id="q-help">チェックした検索対象のいずれかにキーワードが一致する結果を表示します。</span>
             </div>
             <div>
                 <label for="sort">ソート順</label>
@@ -41,8 +41,18 @@
         </div>
 
         <fieldset>
-            <legend>タグで絞り込み</legend>
-            <label for="tags">タグ</label>
+            <legend>詳細条件</legend>
+            <div class="targets">
+                <span class="targets-label" id="targets-label">検索対象</span>
+                <div role="group" aria-labelledby="targets-label">
+                    <label class="check-label"><input type="checkbox" id="target-body" name="targets" value="body" {% if "body" in selected_targets %}checked{% endif %}> 本文</label>
+                    <label class="check-label"><input type="checkbox" id="target-novel-title" name="targets" value="novel_title" {% if "novel_title" in selected_targets %}checked{% endif %}> 小説タイトル</label>
+                    <label class="check-label"><input type="checkbox" id="target-author" name="targets" value="author" {% if "author" in selected_targets %}checked{% endif %}> 著者名</label>
+                    <label class="check-label"><input type="checkbox" id="target-chapter-title" name="targets" value="chapter_title" {% if "chapter_title" in selected_targets %}checked{% endif %}> 章タイトル</label>
+                </div>
+                <span class="hint">チェックした項目から検索します。何も選ばない場合は本文のみで検索します。</span>
+            </div>
+            <label for="tags">タグで絞り込み</label>
             <input type="text" id="tags" name="tags" value="{{ tags }}" list="tag-suggestions" aria-describedby="tags-help">
             <span class="hint" id="tags-help">カンマ区切りで複数指定できます。指定したすべてのタグを含む小説に絞り込みます（未入力の場合は絞り込みなし）。</span>
             <datalist id="tag-suggestions">
@@ -58,7 +68,7 @@
         <div class="result-list">
             {% for result in results %}
                 <article class="result-card">
-                    <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}">{{ result.title }}</a></h2>
+                    <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}">{{ result.title }}</a></h2>
                     <p class="meta">著者: {{ result.author }}</p>
                     {% if result.tags %}
                         <ul class="tags" aria-label="タグ">
@@ -98,17 +108,17 @@
         <nav class="pagination" aria-label="ページ送り">
             {% if current_page > 1 %}
                 {% if novel_id %}
-                    <a href="/search?novel_id={{ novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}&sort={{ sort_order }}&page={{ current_page - 1 }}">前のページ</a>
+                    <a href="/search?novel_id={{ novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&page={{ current_page - 1 }}">前のページ</a>
                 {% else %}
-                    <a href="?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}&sort={{ sort_order }}&page={{ current_page - 1 }}">前のページ</a>
+                    <a href="?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&page={{ current_page - 1 }}">前のページ</a>
                 {% endif %}
             {% endif %}
             <span>ページ {{ current_page }} / {{ total_pages }}</span>
             {% if current_page < total_pages %}
                 {% if novel_id %}
-                    <a href="/search?novel_id={{ novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}&sort={{ sort_order }}&page={{ current_page + 1 }}">次のページ</a>
+                    <a href="/search?novel_id={{ novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&page={{ current_page + 1 }}">次のページ</a>
                 {% else %}
-                    <a href="?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}&sort={{ sort_order }}&page={{ current_page + 1 }}">次のページ</a>
+                    <a href="?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&page={{ current_page + 1 }}">次のページ</a>
                 {% endif %}
             {% endif %}
         </nav>
