@@ -179,6 +179,33 @@ pre {
     font-size: 0.95rem;
 }
 
+.tag-suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.tag-suggestions[hidden] {
+    display: none;
+}
+
+.tag-suggestion {
+    font: inherit;
+    font-size: 0.9rem;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--border-light);
+    border-radius: 999px;
+    background: var(--surface);
+    cursor: pointer;
+}
+
+.tag-suggestion:hover {
+    background: var(--surface-muted);
+}
+
 .popular-tags,
 .saved-searches {
     margin-block-start: 1rem;
@@ -364,6 +391,13 @@ pre {
 
 .snippets li {
     margin-block-end: 0.5rem;
+}
+
+mark {
+    background: #ffe58a;
+    color: inherit;
+    padding: 0 0.1em;
+    border-radius: 2px;
 }
 
 .snippets p {

@@ -1,6 +1,7 @@
 import re
 from typing import Any
-from flask import Flask, redirect, request, render_template
+from flask import Flask, jsonify, redirect, request, render_template
+from markupsafe import Markup, escape
 from sqlalchemy import distinct, func, or_, select, union, desc, asc
 from math import ceil
 from db.db_session_manager import DBSessionManager
@@ -47,6 +48,43 @@ def _pagination(current_page: int, total_pages: int, total_results: int, per_pag
     return page_numbers, page_start, page_end
 
 
+def _highlight(text: str, keyword: str) -> Markup | str:
+    """検索キーワードに一致する部分を <mark> で囲む（全体をエスケープしてから囲む）"""
+    if not keyword:
+        return text
+    pattern = re.compile(re.escape(keyword), re.IGNORECASE)
+    parts: list[str] = []
+    last = 0
+    for match in pattern.finditer(text):
+        parts.append(str(escape(text[last : match.start()])))
+        parts.append(f"<mark>{escape(match.group())}</mark>")
+        last = match.end()
+    parts.append(str(escape(text[last:])))
+    return Markup("".join(parts))
+
+
+@app.route("/api/tags")
+def api_tags():
+    """タグ候補をJSONで返す（入力中の文字列に一致するタグを利用数順に最大20件）"""
+    normalized = PdfImportService._normalize_tags(request.args.get("q", ""))
+    term = normalized[0] if normalized else ""
+    with DBSessionManager.session() as session:
+        stmt = (
+            select(TagModel.name)
+            .join(NovelTagModel, NovelTagModel.tag_id == TagModel.id)
+            .join(NovelModel, NovelModel.id == NovelTagModel.novel_id)
+            .filter(NovelModel.excluded == False)
+        )
+        if term:
+            stmt = stmt.filter(TagModel.name.like(f"%{term}%"))
+        tags = session.execute(
+            stmt.group_by(TagModel.name)
+            .order_by(desc(func.count(NovelTagModel.novel_id)), asc(TagModel.name))
+            .limit(20)
+        ).scalars().all()
+    return jsonify({"tags": tags})
+
+
 @app.route("/", methods=["GET", "POST"])
 @app.route("/search", methods=["GET", "POST"])
 def search():
@@ -70,9 +108,6 @@ def search():
     total_results = 0
 
     with DBSessionManager.session() as session:
-        all_tags = session.execute(
-            select(TagModel.name).order_by(asc(TagModel.name))
-        ).scalars().all()
         # よく使うタグ（除外されていない小説での利用数が多い順）
         popular_tags = session.execute(
             select(TagModel.name)
@@ -295,6 +330,7 @@ def search():
                             p["content"] = content[start:end].replace("\n", " ").strip()
                         else:
                             p["content"] = content[:200] # 万が一見つからない場合
+                        p["content"] = _highlight(p["content"], keyword)
 
                     search_results.append({
                         "novel_id": novel.id,
@@ -321,7 +357,6 @@ def search():
         novel_id=novel_id_filter,
         tags=tags_filter_raw,
         tag_filter_list=tag_names_filter,
-        all_tags=all_tags,
         popular_tags=popular_tags,
         selected_targets=selected_targets,
         page_numbers=page_numbers,
