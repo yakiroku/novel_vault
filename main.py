@@ -75,7 +75,6 @@ def main():
     # ノベルリストのアップサート
     with DBSessionManager.auto_commit_session() as session:
         novel_service = NovelService(session)
-        _ = novel_service.get_check_novel_list()
         novel_service.upsert_novel_list(all_novels)
         logger.info("ノベルリストをデータベースにアップサートしました。")
 
