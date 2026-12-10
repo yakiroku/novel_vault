@@ -9,6 +9,14 @@
 <body>
     {% set menu_page = "search" %}
     {% include "_header.html" %}
+
+    {% if novel_id %}
+        <p class="novel-filter-chip">
+            <span>小説：{{ novel_filter_title or ("ID: " ~ novel_id) }} で絞り込み中</span>
+            <a href="/?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}" aria-label="小説の絞り込みを外す">×</a>
+        </p>
+    {% endif %}
+
     <h1 class="page-title">小説検索</h1>
 
     <search>
@@ -54,12 +62,15 @@
                 <span class="targets-label" id="targets-label">検索対象</span>
                 <div role="group" aria-labelledby="targets-label">
                     <label class="check-label"><input type="checkbox" id="target-body" name="targets" value="body" {% if "body" in selected_targets %}checked{% endif %}> 本文</label>
-                    <label class="check-label"><input type="checkbox" id="target-novel-title" name="targets" value="novel_title" {% if "novel_title" in selected_targets %}checked{% endif %}> 小説タイトル</label>
-                    <label class="check-label"><input type="checkbox" id="target-author" name="targets" value="author" {% if "author" in selected_targets %}checked{% endif %}> 著者名</label>
+                    {% if not novel_id %}
+                        <label class="check-label"><input type="checkbox" id="target-novel-title" name="targets" value="novel_title" {% if "novel_title" in selected_targets %}checked{% endif %}> 小説タイトル</label>
+                        <label class="check-label"><input type="checkbox" id="target-author" name="targets" value="author" {% if "author" in selected_targets %}checked{% endif %}> 著者名</label>
+                    {% endif %}
                     <label class="check-label"><input type="checkbox" id="target-chapter-title" name="targets" value="chapter_title" {% if "chapter_title" in selected_targets %}checked{% endif %}> 章タイトル</label>
                 </div>
                 <span class="hint">チェックした項目から検索します。何も選ばない場合は本文のみで検索します。</span>
             </div>
+            {% if not novel_id %}
             <label for="tags">タグで絞り込み</label>
             <input type="text" id="tags" name="tags" value="{{ tags }}" aria-describedby="tags-help">
             <span class="hint" id="tags-help">カンマ区切りで複数指定できます。指定したすべてのタグを含む小説に絞り込みます（未入力の場合は絞り込みなし）。タグ名の「#」付きでも入力できます。</span>
@@ -79,22 +90,16 @@
                     {% endfor %}
                 </ul>
             </div>
+            {% endif %}
         </fieldset>
     </form>
     </search>
-
-    {% if novel_id %}
-        <p class="novel-filter-chip">
-            <span>小説：{{ novel_filter_title or ("ID: " ~ novel_id) }} で絞り込み中</span>
-            <a href="/?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}" aria-label="小説の絞り込みを外す">×</a>
-        </p>
-    {% endif %}
 
     {% if results %}
         <div class="result-list">
             {% for result in results %}
                 <article class="result-card" data-novel-id="{{ result.novel_id }}">
-                    <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}">{{ result.title }}</a></h2>
+                    <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}" target="_blank" rel="noopener">{{ result.title }}<span class="visually-hidden">（新しいタブで開く）</span></a></h2>
                     <p class="meta">著者: {{ result.author }}</p>
                     {% if result.tags %}
                         <ul class="tags" aria-label="タグ">
@@ -122,6 +127,8 @@
         </div>
     {% elif keyword %}
         <p class="no-results">該当する結果が見つかりませんでした。</p>
+    {% elif novel_id %}
+        <p class="search-hint">この小説に登録されている章はありません。</p>
     {% else %}
         <p class="search-hint">キーワードを入力して検索してください。タグを指定すると、タグを含む小説に絞り込めます。</p>
     {% endif %}
@@ -218,7 +225,7 @@
         };
         document.getElementById("save-current-search").addEventListener("click", () => {
             const keyword = document.getElementById("q").value.trim();
-            const tags = document.getElementById("tags").value.trim();
+            const tags = (document.getElementById("tags")?.value || "").trim();
             if (!keyword && !tags) {
                 alert("キーワードかタグを入力してから保存してください。");
                 return;
@@ -274,7 +281,7 @@
             });
             suggestions.hidden = false;
         };
-        tagInput.addEventListener("input", () => {
+        tagInput?.addEventListener("input", () => {
             clearTimeout(suggestionTimer);
             const token = tagInput.value.split(/[,、]/).pop().trim();
             suggestionTimer = setTimeout(async () => {
@@ -288,7 +295,7 @@
             }, 200);
         });
         document.addEventListener("click", (event) => {
-            if (!suggestions.contains(event.target) && event.target !== tagInput) {
+            if (suggestions && !suggestions.contains(event.target) && event.target !== tagInput) {
                 suggestions.hidden = true;
             }
         });
@@ -368,7 +375,7 @@
             const novelId = document.querySelector('input[name="novel_id"]');
             if (novelId) params.set("novel_id", novelId.value);
             params.set("q", keyword);
-            params.set("tags", document.getElementById("tags").value);
+            params.set("tags", document.getElementById("tags")?.value || "");
             document.querySelectorAll('input[name="targets"]:checked').forEach((input) => {
                 params.append("targets", input.value);
             });
