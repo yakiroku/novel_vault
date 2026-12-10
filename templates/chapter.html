@@ -20,6 +20,7 @@
     {% include "_header.html" %}
 
     {% if chapter %}
+        <p class="back-row"><a class="back-button" id="back-link" href="/">← 前の画面に戻る</a></p>
         <article class="novel-card">
             <div class="reader-controls">
                 <div class="reader-control">
@@ -86,6 +87,14 @@
             });
         });
         applyReaderSettings();
+
+        // 前の画面（検索結果など）に戻る。履歴がなければリンク先（トップ）をそのまま使う
+        document.getElementById("back-link")?.addEventListener("click", (event) => {
+            if (window.history.length > 1) {
+                event.preventDefault();
+                window.history.back();
+            }
+        });
     </script>
 </body>
 </html>

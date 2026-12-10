@@ -8,3 +8,15 @@
         </ul>
     </nav>
 </header>
+<button type="button" id="back-to-top" class="back-to-top" aria-label="ページの先頭に戻る" hidden>↑</button>
+<script>
+    const backToTop = document.getElementById("back-to-top");
+    const toggleBackToTop = () => {
+        backToTop.hidden = window.scrollY < 600;
+    };
+    window.addEventListener("scroll", toggleBackToTop, { passive: true });
+    toggleBackToTop();
+    backToTop.addEventListener("click", () => {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+</script>
