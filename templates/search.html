@@ -83,11 +83,18 @@
     </form>
     </search>
 
+    {% if novel_id %}
+        <p class="novel-filter-chip">
+            <span>小説：{{ novel_filter_title or ("ID: " ~ novel_id) }} で絞り込み中</span>
+            <a href="/?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}" aria-label="小説の絞り込みを外す">×</a>
+        </p>
+    {% endif %}
+
     {% if results %}
         <div class="result-list">
             {% for result in results %}
                 <article class="result-card" data-novel-id="{{ result.novel_id }}">
-                    <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}">{{ result.title }}</a></h2>
+                    <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}">{{ result.title }}</a></h2>
                     <p class="meta">著者: {{ result.author }}</p>
                     {% if result.tags %}
                         <ul class="tags" aria-label="タグ">

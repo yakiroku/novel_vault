@@ -111,8 +111,18 @@ def search():
     search_results = []
     total_pages = 0
     total_results = 0
+    novel_filter_title = None
 
     with DBSessionManager.session() as session:
+        if novel_id_filter:
+            try:
+                novel_filter_title = session.execute(
+                    select(NovelModel.title).where(
+                        NovelModel.id == int(novel_id_filter)
+                    )
+                ).scalar_one_or_none()
+            except ValueError:
+                novel_filter_title = None
         # よく使うタグ（除外されていない小説での利用数が多い順）
         popular_tags = session.execute(
             select(TagModel.name)
@@ -360,6 +370,7 @@ def search():
         current_page=page,
         total_pages=total_pages,
         novel_id=novel_id_filter,
+        novel_filter_title=novel_filter_title,
         tags=tags_filter_raw,
         tag_filter_list=tag_names_filter,
         popular_tags=popular_tags,

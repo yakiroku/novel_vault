@@ -262,6 +262,40 @@ pre {
 
 /* 検索フォーム */
 
+.novel-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-block: 0 1rem;
+    padding: 0.375rem 0.5rem 0.375rem 0.875rem;
+    border: 1px solid var(--border-light);
+    border-radius: 999px;
+    background: var(--surface);
+    font-size: 0.95rem;
+}
+
+.novel-filter-chip span {
+    font-weight: 600;
+}
+
+.novel-filter-chip a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 1.75rem;
+    block-size: 1.75rem;
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-weight: 700;
+    line-height: 1;
+    text-decoration: none;
+}
+
+.novel-filter-chip a:hover {
+    background: var(--surface-muted);
+    color: var(--text);
+}
+
 .search-form {
     background: var(--surface);
     border: 1px solid var(--border-light);
