@@ -40,6 +40,11 @@
                 </div>
             </div>
             <h1 class="page-title">{{ chapter.title }}</h1>
+            {% if novel_deleted %}
+                <p class="meta">この小説はサイトから削除されています（保存分を表示しています）</p>
+            {% elif novel_excluded %}
+                <p class="meta">この小説は検索から除外されています（保存分を表示しています）</p>
+            {% endif %}
             <div class="novel-body">
                 {% for paragraph in paragraphs %}
                     <p>{{ paragraph }}</p>
@@ -53,6 +58,19 @@
                     <p class="meta">ソース: {{ chapter.source_url }}</p>
                 {% endif %}
             </footer>
+            {% if histories %}
+                <section class="chapter-histories">
+                    <h2>旧版の履歴（{{ histories|length }}件）</h2>
+                    <ul>
+                        {% for history in histories %}
+                            <li>
+                                <a href="/chapter/{{ chapter.id }}/history/{{ history.id }}">{{ history.title }}</a>
+                                <span class="meta">保存: {{ history.created_at }} ／ {{ history.chars }}文字</span>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </section>
+            {% endif %}
         </article>
     {% else %}
         <p class="search-hint">章が見つかりませんでした。</p>

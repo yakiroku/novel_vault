@@ -139,6 +139,30 @@
         <p class="search-hint">キーワードを入力して検索してください。タグを指定すると、タグを含む小説に絞り込めます。</p>
     {% endif %}
 
+    {% if history_searched %}
+        <section class="history-results">
+            <h2>旧版の一致 <span class="meta">（{{ history_total }}件）</span></h2>
+            {% if history_results %}
+                {% for hr in history_results %}
+                    <article class="result-card">
+                        <h3><a href="/chapter/{{ hr.chapter_id }}/history/{{ hr.history_id }}">{{ hr.chapter_title }}（旧版）</a></h3>
+                        <p class="meta">小説: <a href="/search?novel_id={{ hr.novel_id }}" target="_blank" rel="noopener">{{ hr.novel_title }}</a> ／ 保存: {{ hr.saved_at }}</p>
+                        <p>{{ hr.snippet }}</p>
+                    </article>
+                {% endfor %}
+                {% if history_total > history_results|length %}
+                    <p class="meta">ほか {{ history_total - history_results|length }} 件の旧版に一致があります（先頭50件を表示）</p>
+                {% endif %}
+            {% else %}
+                <p class="search-hint">旧版にも一致する履歴はありませんでした。</p>
+            {% endif %}
+        </section>
+    {% elif keyword %}
+        <p class="history-search-link">
+            <a href="{{ ('/search?novel_id=' ~ novel_id ~ '&') if novel_id else '?' }}q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&history=1">旧版にもキーワードが一致するか調べる</a>
+        </p>
+    {% endif %}
+
     {% if total_pages > 1 %}
         {% set base_url = ("/search?novel_id=" ~ novel_id ~ "&") if novel_id else "?" %}
         <nav class="pagination" aria-label="ページ送り">

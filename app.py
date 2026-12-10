@@ -10,7 +10,7 @@ from markupsafe import Markup, escape
 from sqlalchemy import distinct, func, or_, select, union, desc, asc
 from math import ceil
 from db.db_session_manager import DBSessionManager
-from models import ChapterModel
+from models import ChapterHistoryModel, ChapterModel
 from models.novel_model import NovelModel
 from models.novel_tag_model import NovelTagModel
 from models.paragraph_model import ParagraphModel
@@ -120,6 +120,9 @@ def search():
     total_pages = 0
     total_results = 0
     novel_filter_title = None
+    history_results = []
+    history_total = 0
+    history_searched = False
 
     with DBSessionManager.session() as session:
         if novel_id_filter:
@@ -456,6 +459,70 @@ def search():
                             }
                         )
 
+        # 旧版（履歴）の検索。現在版で0件のときは自動で、そうでないときは history=1 のときだけ実行する
+        history_searched = bool(
+            keyword
+            and (
+                request.values.get("history") in ("1", "true")
+                or total_results == 0
+            )
+        )
+        if history_searched:
+            _history_like = f"%{keyword}%"
+            _history_conditions = [
+                NovelModel.excluded == False,
+                or_(
+                    ChapterHistoryModel.content.like(_history_like),
+                    ChapterHistoryModel.title.like(_history_like),
+                ),
+            ]
+            if novel_id_filter:
+                _history_conditions.append(
+                    ChapterModel.novel_id == int(novel_id_filter)
+                )
+            history_total = (
+                session.execute(
+                    select(func.count(ChapterHistoryModel.id))
+                    .select_from(ChapterHistoryModel)
+                    .join(
+                        ChapterModel,
+                        ChapterModel.id == ChapterHistoryModel.chapter_id,
+                    )
+                    .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
+                    .filter(*_history_conditions)
+                ).scalar()
+                or 0
+            )
+            _history_rows = session.execute(
+                select(ChapterHistoryModel, ChapterModel, NovelModel)
+                .join(ChapterModel, ChapterModel.id == ChapterHistoryModel.chapter_id)
+                .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
+                .filter(*_history_conditions)
+                .order_by(desc(ChapterHistoryModel.id))
+                .limit(50)
+            ).all()
+            for _history, _chapter, _novel in _history_rows:
+                _content = _history.content or ""
+                _idx = _content.lower().find(keyword.lower())
+                if _idx != -1:
+                    _start = max(_idx - 30, 0)
+                    _snippet = _content[_start : _idx + len(keyword) + 200]
+                else:
+                    _snippet = _content[:200]
+                history_results.append(
+                    {
+                        "novel_id": _novel.id,
+                        "novel_title": _novel.title,
+                        "chapter_id": _chapter.id,
+                        "chapter_title": _history.title,
+                        "history_id": _history.id,
+                        "saved_at": _history.created_at,
+                        "snippet": _highlight(
+                            _snippet.replace("\n", " ").strip(), keyword
+                        ),
+                    }
+                )
+
         if search_results:
             _favorite_tags_by_novel = NovelFavoriteService(session).get_tags_by_novel_ids(
                 {r["novel_id"] for r in search_results}
@@ -486,6 +553,9 @@ def search():
         page_start=page_start,
         page_end=page_end,
         total_results=total_results,
+        history_results=history_results,
+        history_total=history_total,
+        history_searched=history_searched,
     )
 
 @app.route("/exclude", methods=["POST"])
@@ -626,8 +696,83 @@ def show_chapter(id):
             else []
         )
 
+        histories = []
+        novel_deleted = False
+        novel_excluded = False
+        if chapter is not None:
+            if chapter.novel is not None:
+                novel_deleted = bool(chapter.novel.deleted)
+                novel_excluded = bool(chapter.novel.excluded)
+            histories = [
+                {
+                    "id": history.id,
+                    "title": history.title,
+                    "created_at": history.created_at,
+                    "posted_at": history.posted_at,
+                    "chars": len(history.content or ""),
+                }
+                for history in session.query(ChapterHistoryModel)
+                .filter(ChapterHistoryModel.chapter_id == chapter.id)
+                .order_by(ChapterHistoryModel.id.asc())
+                .all()
+            ]
+
     # 取得した章をテンプレートに渡して表示
-    return render_template("chapter.html", chapter=chapter, paragraphs=paragraphs)
+    return render_template(
+        "chapter.html",
+        chapter=chapter,
+        paragraphs=paragraphs,
+        histories=histories,
+        novel_deleted=novel_deleted,
+        novel_excluded=novel_excluded,
+    )
+
+
+@app.route("/chapter/<int:id>/history/<int:history_id>", methods=["GET"])
+def show_chapter_history(id, history_id):
+    with DBSessionManager.session() as session:
+        history = session.get(ChapterHistoryModel, history_id)
+        if history is None or history.chapter_id != id:
+            return render_template(
+                "chapter_history.html", history=None, chapter=None, paragraphs=[]
+            ), 404
+
+        chapter = session.get(ChapterModel, id)
+        novel_title = chapter.novel.title if chapter is not None and chapter.novel else None
+        novel_deleted = bool(chapter.novel.deleted) if chapter is not None and chapter.novel else False
+        novel_excluded = bool(chapter.novel.excluded) if chapter is not None and chapter.novel else False
+        paragraphs = _split_display_paragraphs(history.content or "")
+
+        prev_history_id = (
+            session.query(ChapterHistoryModel.id)
+            .filter(
+                ChapterHistoryModel.chapter_id == id,
+                ChapterHistoryModel.id < history_id,
+            )
+            .order_by(ChapterHistoryModel.id.desc())
+            .first()
+        )
+        next_history_id = (
+            session.query(ChapterHistoryModel.id)
+            .filter(
+                ChapterHistoryModel.chapter_id == id,
+                ChapterHistoryModel.id > history_id,
+            )
+            .order_by(ChapterHistoryModel.id.asc())
+            .first()
+        )
+
+    return render_template(
+        "chapter_history.html",
+        history=history,
+        chapter=chapter,
+        novel_title=novel_title,
+        novel_deleted=novel_deleted,
+        novel_excluded=novel_excluded,
+        paragraphs=paragraphs,
+        prev_history_id=prev_history_id[0] if prev_history_id else None,
+        next_history_id=next_history_id[0] if next_history_id else None,
+    )
 
 @app.route("/excluded_novels")
 def excluded_novels():

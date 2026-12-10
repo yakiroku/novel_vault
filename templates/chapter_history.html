@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ history.title if history else "履歴が見つかりません" }}（旧版）</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script>
+        // 読書設定を描画前に適用してちらつきを防ぐ
+        try {
+            const family = localStorage.getItem("novel-vault:reader-font-family");
+            if (family) document.documentElement.dataset.readerFont = family;
+            const size = localStorage.getItem("novel-vault:reader-font-size");
+            if (size) document.documentElement.dataset.readerSize = size;
+        } catch {}
+    </script>
+</head>
+<body>
+    {% set menu_page = "chapter" %}
+    {% include "_header.html" %}
+
+    {% if history %}
+        <p class="back-row">
+            <a class="back-button" href="/chapter/{{ chapter.id }}">← 最新版に戻る</a>
+            {% if prev_history_id %}
+                ・<a href="/chapter/{{ chapter.id }}/history/{{ prev_history_id }}">← 前の旧版</a>
+            {% endif %}
+            {% if next_history_id %}
+                ・<a href="/chapter/{{ chapter.id }}/history/{{ next_history_id }}">次の旧版 →</a>
+            {% endif %}
+        </p>
+        <article class="novel-card">
+            <h1 class="page-title">{{ history.title }}<span class="meta">（旧版）</span></h1>
+            {% if novel_deleted %}
+                <p class="meta">この小説はサイトから削除されています（保存分を表示しています）</p>
+            {% elif novel_excluded %}
+                <p class="meta">この小説は検索から除外されています（保存分を表示しています）</p>
+            {% endif %}
+            <div class="novel-body">
+                {% for paragraph in paragraphs %}
+                    <p>{{ paragraph }}</p>
+                {% endfor %}
+            </div>
+            <footer class="novel-meta">
+                <p class="meta">小説: {% if chapter %}<a href="/search?novel_id={{ chapter.novel_id }}">{{ novel_title }}</a>{% else %}{{ novel_title }}{% endif %}</p>
+                <p class="meta">現在の章タイトル: {{ chapter.title if chapter else "（章なし）" }}</p>
+                <p class="meta">保存日時: {{ history.created_at }} ／ 元の投稿日時: {{ history.posted_at }}</p>
+            </footer>
+        </article>
+    {% else %}
+        <p class="search-hint">履歴が見つかりませんでした。</p>
+        <p class="back-row"><a class="back-button" href="/">← トップへ戻る</a></p>
+    {% endif %}
+</body>
+</html>

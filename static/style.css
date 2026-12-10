@@ -712,6 +712,18 @@ mark {
     cursor: pointer;
 }
 
+.chapter-histories {
+    margin-block-start: 1.5rem;
+}
+
+.history-results {
+    margin-block-start: 2rem;
+}
+
+.history-search-link {
+    margin-block: 1rem;
+}
+
 .no-results,
 .search-hint {
     background: var(--surface);
