@@ -129,6 +129,12 @@ pre {
     text-indent: 1em;
 }
 
+.novel-meta {
+    margin-block-start: 2rem;
+    padding-block-start: 1rem;
+    border-block-start: 1px solid var(--border-light);
+}
+
 /* 読書設定UI */
 
 .reader-controls {
@@ -137,7 +143,7 @@ pre {
     align-items: end;
     gap: 0.75rem 1.5rem;
     padding-block-end: 1rem;
-    margin-block-start: 1rem;
+    margin-block-end: 1rem;
     border-block-end: 1px solid var(--border-light);
     font-size: 0.95rem;
 }

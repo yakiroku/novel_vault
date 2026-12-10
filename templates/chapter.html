@@ -21,13 +21,6 @@
 
     {% if chapter %}
         <article class="novel-card">
-            <h1 class="page-title">{{ chapter.title }}</h1>
-            <p class="meta">投稿日時: {{ chapter.posted_at }}</p>
-            {% if chapter.source_url[:4] == "http" %}
-                <p class="meta">元のサイト: <a href="{{ chapter.source_url }}" target="_blank" rel="noopener">{{ chapter.source_url }}</a></p>
-            {% else %}
-                <p class="meta">ソース: {{ chapter.source_url }}</p>
-            {% endif %}
             <div class="reader-controls">
                 <div class="reader-control">
                     <label for="reader-font">フォント</label>
@@ -45,11 +38,20 @@
                     </div>
                 </div>
             </div>
+            <h1 class="page-title">{{ chapter.title }}</h1>
             <div class="novel-body">
                 {% for paragraph in paragraphs %}
                     <p>{{ paragraph }}</p>
                 {% endfor %}
             </div>
+            <footer class="novel-meta">
+                <p class="meta">投稿日時: {{ chapter.posted_at }}</p>
+                {% if chapter.source_url[:4] == "http" %}
+                    <p class="meta">元のサイト: <a href="{{ chapter.source_url }}" target="_blank" rel="noopener">{{ chapter.source_url }}</a></p>
+                {% else %}
+                    <p class="meta">ソース: {{ chapter.source_url }}</p>
+                {% endif %}
+            </footer>
         </article>
     {% else %}
         <p class="search-hint">章が見つかりませんでした。</p>
