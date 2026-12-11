@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 import pymupdf
+import pytest
 
 from models.chapter_history_model import ChapterHistoryModel
 from models.chapter_model import ChapterModel
@@ -332,3 +333,146 @@ def test_local_novels_page_lists_and_deletes(monkeypatch, db_session):
     assert deleted.status_code == 302
     assert "/local_novels" in deleted.headers["Location"]
     assert db_session.get(NovelModel, 1) is None
+
+
+# --- 既存作品への追加（続編登録） ---
+
+
+def test_pdf_append_to_existing_work(db_session):
+    service = PdfImportService(db_session)
+    ep1 = _pdf_bytes("Episode one body text.", title="Episode 1")
+    first = service.import_pdf(
+        ep1, filename="第1話.pdf", title="まとめ作品", author="著者名"
+    )
+    db_session.commit()
+
+    ep2 = _pdf_bytes("Episode two body text.", title="Episode 2")
+    appended = service.import_pdf_to_existing(
+        first.novel_id,
+        [(ep2, "第2話.pdf")],
+        description="続編の説明です",
+        tags="新タグ",
+        pages_per_chapter=10,
+    )
+    db_session.commit()
+
+    assert appended.novel_id == first.novel_id
+    assert appended.title == "まとめ作品"
+    assert len(appended.successes) == 1
+    assert appended.failures == []
+
+    novel = db_session.get(NovelModel, first.novel_id)
+    assert novel.description == "続編の説明です"
+    chapters = (
+        db_session.query(ChapterModel)
+        .filter_by(novel_id=novel.id)
+        .order_by(ChapterModel.id.asc())
+        .all()
+    )
+    assert [c.title for c in chapters] == ["Chapter 1（p.1〜1）", "Episode 2"]
+
+
+def test_mhtml_append_to_existing_work(db_session):
+    service = MhtmlImportService(db_session)
+    first = service.import_mhtml(
+        _html_bytes("第1話", "Episode one body."), filename="ep1.html", title="まとめ作品"
+    )
+    db_session.commit()
+
+    appended = service.import_mhtml_to_existing(
+        first.novel_id,
+        [(_html_bytes("第2話", "Episode two body."), "ep2.html")],
+        tags="新タグ",
+    )
+    db_session.commit()
+
+    assert appended.novel_id == first.novel_id
+    assert len(appended.successes) == 1
+    chapters = (
+        db_session.query(ChapterModel)
+        .filter_by(novel_id=first.novel_id)
+        .order_by(ChapterModel.id.asc())
+        .all()
+    )
+    assert [c.title for c in chapters] == ["第1話", "第2話"]
+
+
+def test_append_to_missing_or_web_novel_raises(db_session):
+    db_session.add(
+        NovelModel(
+            id=9, title="Web小説", author="著者", description="", site="ノクターン",
+            source_url="https://example.com/n9/", last_posted_at=BASE_TIME,
+        )
+    )
+    db_session.commit()
+
+    with pytest.raises(ValueError):
+        PdfImportService(db_session).import_pdf_to_existing(
+            9, [(_pdf_bytes("Body text."), "第1話.pdf")]
+        )
+    with pytest.raises(ValueError):
+        MhtmlImportService(db_session).import_mhtml_to_existing(
+            999, [(_html_bytes("第1話", "Body."), "ep1.html")]
+        )
+
+
+def test_pdf_upload_existing_mode_appends_chapter(monkeypatch, db_session):
+    first = PdfImportService(db_session).import_pdf(
+        _pdf_bytes("Episode one body text.", title="Episode 1"),
+        filename="第1話.pdf",
+        title="まとめ作品",
+        author="著者名",
+    )
+    db_session.commit()
+    _use_synthetic_db(monkeypatch, db_session)
+    from app import app
+
+    ep2 = _pdf_bytes("Episode two body text.", title="Episode 2")
+    response = app.test_client().post(
+        "/pdf_upload",
+        data={
+            "pdf_file": (io.BytesIO(ep2), "第2話.pdf"),
+            "register_target": "existing",
+            "existing_novel_id": str(first.novel_id),
+            "title": "",
+            "author": "",
+            "description": "",
+            "tags": "",
+            "pages_per_chapter": "10",
+            "layout": "horizontal",
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 200
+    assert "一括登録の結果".encode() in response.data
+    assert "まとめ作品".encode() in response.data
+    chapters = db_session.query(ChapterModel).filter_by(novel_id=first.novel_id).all()
+    assert len(chapters) == 2
+
+
+def test_upload_pages_render_suggestions(monkeypatch, db_session):
+    db_session.add_all(
+        [
+            NovelModel(
+                id=1, title="既存作品", author="既存著者", description="", site="ローカル",
+                source_url="pdf:abc", last_posted_at=BASE_TIME, created_at=BASE_TIME,
+            ),
+            TagModel(id=1, name="既存タグ"),
+            NovelTagModel(novel_id=1, tag_id=1),
+            ChapterModel(id=1, novel_id=1, title="第1話", source_url="pdf:abc#chapter-1", posted_at=BASE_TIME),
+        ]
+    )
+    db_session.commit()
+    _use_synthetic_db(monkeypatch, db_session)
+    from app import app
+
+    client = app.test_client()
+    for path in ("/pdf_upload", "/mhtml_upload"):
+        response = client.get(path)
+        assert response.status_code == 200, path
+        # 既存作品の選択肢と著者候補・タグチップが描画される
+        assert "既存作品".encode() in response.data
+        assert "既存著者".encode() in response.data
+        assert "既存タグ".encode() in response.data
+        assert "追加先の作品".encode() in response.data

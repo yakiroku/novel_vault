@@ -712,6 +712,16 @@ mark {
     cursor: pointer;
 }
 
+/* アップロード画面のテキスト入力欄（タイトル・著者・タグ）は横幅いっぱいに広げる */
+#title,
+#confirm-title,
+#author,
+#confirm-author,
+#tags,
+#confirm-tags {
+    inline-size: 100%;
+}
+
 .delete-form {
     margin-block-end: 1rem;
 }
