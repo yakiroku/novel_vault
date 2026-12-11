@@ -558,7 +558,7 @@ def search():
                 _result["is_favorite"] = _result["novel_id"] in _favorite_tags_by_novel
 
     page_numbers, page_start, page_end = _pagination(
-        page, total_pages, total_results, RESULTS_PER_PAGE
+        page, total_pages, int(total_results or 0), RESULTS_PER_PAGE
     )
     return render_template(
         "search.html",
@@ -1228,12 +1228,13 @@ def pdf_upload():
         accepted_existing: list[tuple[bytes, str]] = []
         existing_failures: list[PdfWorkFileFailure] = []
         for uploaded_file in uploaded_files:
-            if uploaded_file.filename.lower().endswith(".pdf"):
-                accepted_existing.append((uploaded_file.read(), uploaded_file.filename))
+            filename = uploaded_file.filename or ""
+            if filename.lower().endswith(".pdf"):
+                accepted_existing.append((uploaded_file.read(), filename))
             else:
                 existing_failures.append(
                     PdfWorkFileFailure(
-                        filename=uploaded_file.filename,
+                        filename=filename,
                         error="PDFファイル（.pdf）を選択してください。",
                     )
                 )
@@ -1265,12 +1266,13 @@ def pdf_upload():
         accepted: list[tuple[bytes, str]] = []
         failures: list[PdfWorkFileFailure] = []
         for uploaded_file in uploaded_files:
-            if uploaded_file.filename.lower().endswith(".pdf"):
-                accepted.append((uploaded_file.read(), uploaded_file.filename))
+            filename = uploaded_file.filename or ""
+            if filename.lower().endswith(".pdf"):
+                accepted.append((uploaded_file.read(), filename))
             else:
                 failures.append(
                     PdfWorkFileFailure(
-                        filename=uploaded_file.filename,
+                        filename=filename,
                         error="PDFファイル（.pdf）を選択してください。",
                     )
                 )
@@ -1299,7 +1301,8 @@ def pdf_upload():
         return _render_pdf_upload(form=form, work_result=work_result)
 
     uploaded = uploaded_files[0]
-    if not uploaded.filename.lower().endswith(".pdf"):
+    uploaded_filename = uploaded.filename or ""
+    if not uploaded_filename.lower().endswith(".pdf"):
         return _render_pdf_upload(
             error="PDFファイル（.pdf）を選択してください。", form=form, status=400
         )
@@ -1321,7 +1324,7 @@ def pdf_upload():
             status=500,
         )
 
-    token = _save_pdf_preview(pdf_bytes, uploaded.filename)
+    token = _save_pdf_preview(pdf_bytes, uploaded_filename)
     plans = []
     for start, end in PdfImportService.plan_chapters(
         extracted.pages, pages_per_chapter
@@ -1333,9 +1336,9 @@ def pdf_upload():
     first_page = next((page for page in extracted.pages if page.strip()), "")
     preview = {
         "token": token,
-        "filename": uploaded.filename,
+        "filename": uploaded_filename,
         "title": PdfImportService.resolve_title(
-            form["title"], extracted.title, uploaded.filename
+            form["title"], extracted.title, uploaded_filename
         ),
         "author": (form["author"] or "").strip() or extracted.author,
         "is_vertical": is_vertical,
@@ -1412,16 +1415,13 @@ def mhtml_upload():
         accepted_existing_mhtml: list[tuple[bytes, str]] = []
         existing_mhtml_failures: list[MhtmlWorkFileFailure] = []
         for uploaded_file in uploaded_files:
-            if uploaded_file.filename.lower().endswith(
-                (".mhtml", ".mht", ".html", ".htm")
-            ):
-                accepted_existing_mhtml.append(
-                    (uploaded_file.read(), uploaded_file.filename)
-                )
+            filename = uploaded_file.filename or ""
+            if filename.lower().endswith((".mhtml", ".mht", ".html", ".htm")):
+                accepted_existing_mhtml.append((uploaded_file.read(), filename))
             else:
                 existing_mhtml_failures.append(
                     MhtmlWorkFileFailure(
-                        filename=uploaded_file.filename,
+                        filename=filename,
                         error="MHTMLファイル（.mhtml / .mht）またはHTMLファイル（.html / .htm）を選択してください。",
                     )
                 )
@@ -1455,14 +1455,13 @@ def mhtml_upload():
         accepted_mhtml: list[tuple[bytes, str]] = []
         mhtml_failures: list[MhtmlWorkFileFailure] = []
         for uploaded_file in uploaded_files:
-            if uploaded_file.filename.lower().endswith(
-                (".mhtml", ".mht", ".html", ".htm")
-            ):
-                accepted_mhtml.append((uploaded_file.read(), uploaded_file.filename))
+            filename = uploaded_file.filename or ""
+            if filename.lower().endswith((".mhtml", ".mht", ".html", ".htm")):
+                accepted_mhtml.append((uploaded_file.read(), filename))
             else:
                 mhtml_failures.append(
                     MhtmlWorkFileFailure(
-                        filename=uploaded_file.filename,
+                        filename=filename,
                         error="MHTMLファイル（.mhtml / .mht）またはHTMLファイル（.html / .htm）を選択してください。",
                     )
                 )
@@ -1489,7 +1488,8 @@ def mhtml_upload():
         return _render_mhtml_upload(form=form, work_result=mhtml_work_result)
 
     uploaded = uploaded_files[0]
-    if not uploaded.filename.lower().endswith((".mhtml", ".mht", ".html", ".htm")):
+    uploaded_filename = uploaded.filename or ""
+    if not uploaded_filename.lower().endswith((".mhtml", ".mht", ".html", ".htm")):
         return _render_mhtml_upload(
             error="MHTMLファイル（.mhtml / .mht）またはHTMLファイル（.html / .htm）を選択してください。",
             form=form,
@@ -1500,7 +1500,7 @@ def mhtml_upload():
         with DBSessionManager.auto_commit_session() as session:
             result = MhtmlImportService(session).import_mhtml(
                 uploaded.read(),
-                filename=uploaded.filename,
+                filename=uploaded_filename,
                 title=form["title"],
                 author=form["author"],
                 description=form["description"],

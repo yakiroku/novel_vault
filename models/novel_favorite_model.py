@@ -1,10 +1,15 @@
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, ForeignKey, Integer, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from models import Base
 from settings import LOCAL_TZ
+
+if TYPE_CHECKING:
+    from models.novel_favorite_tag_model import NovelFavoriteTagModel
+    from models.novel_model import NovelModel
 
 
 class NovelFavoriteModel(Base):

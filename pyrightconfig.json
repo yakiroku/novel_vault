@@ -1,0 +1,20 @@
+{
+  "typeCheckingMode": "basic",
+  "include": [
+    "app.py",
+    "main.py",
+    "models",
+    "repositories",
+    "scrapes",
+    "search",
+    "shared",
+    "util",
+    "db",
+    "tests"
+  ],
+  "exclude": [
+    "**/__pycache__",
+    "util/pixiv_helper.py",
+    "util/sentence_transformer_singleton.py"
+  ]
+}

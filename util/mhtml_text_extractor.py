@@ -2,6 +2,7 @@ import re
 from dataclasses import dataclass
 from email import policy
 from email.parser import BytesParser
+from typing import cast
 
 from bs4 import BeautifulSoup
 from bs4.element import Comment, NavigableString, Tag
@@ -38,7 +39,7 @@ class MhtmlTextExtractor:
         for tag in soup(["script", "style", "noscript", "template"]):
             tag.decompose()
 
-        root = soup.find("article") or soup.find("main") or soup.body or soup
+        root = cast(Tag, soup.find("article") or soup.find("main") or soup.body or soup)
 
         heading = root.find("h1") or soup.find("h1")
         heading_title = heading.get_text(" ", strip=True) if heading else ""
@@ -47,9 +48,11 @@ class MhtmlTextExtractor:
         )
 
         meta_author = ""
-        author_meta = soup.find("meta", attrs={"name": "author"})
+        author_meta = cast("Tag | None", soup.find("meta", attrs={"name": "author"}))
         if author_meta is not None:
-            meta_author = (author_meta.get("content") or "").strip()
+            content_value = author_meta.get("content")
+            if isinstance(content_value, str):
+                meta_author = content_value.strip()
 
         text = self._html_to_text(root)
         if not text:
@@ -94,10 +97,14 @@ class MhtmlTextExtractor:
             main_part = max(html_parts, key=lambda p: len(p.get_payload(decode=True) or b""))
 
         payload = main_part.get_payload(decode=True)
+        if isinstance(payload, str):
+            return payload.encode("utf-8"), "mhtml"
         if payload is None:
             content = main_part.get_content()
-            payload = content.encode("utf-8") if isinstance(content, str) else content
-        return payload, "mhtml"
+            if isinstance(content, str):
+                return content.encode("utf-8"), "mhtml"
+            return content, "mhtml"
+        return bytes(payload), "mhtml"
 
     @staticmethod
     def _split_title_tag(title_tag_text: str) -> tuple[str, str]:

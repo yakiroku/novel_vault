@@ -71,6 +71,7 @@ class NocturneScraper(NovelScraperInterface):
             tags = []  # タグが見つからない場合は空リスト
 
         # 最終更新日時を取得
+        last_posted_at = "更新日時不明"
         last_posted_at_element = soup.find("meta", {"name": "WWWC"})
         if isinstance(last_posted_at_element, Tag):
             last_posted_at = (
