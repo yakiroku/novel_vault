@@ -963,7 +963,7 @@ mark {
 
 .excluded-tag-list {
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
     gap: 0.5rem;
     margin: 0;
     padding: 0;
@@ -971,9 +971,13 @@ mark {
 }
 
 .excluded-tag-list li {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.25rem;
+}
+
+.excluded-tag-list .tag {
+    padding-block: 0.125rem;
 }
 
 .excluded-tag-delete-form {
