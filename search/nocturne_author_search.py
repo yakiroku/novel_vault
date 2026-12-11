@@ -24,9 +24,10 @@ class NocturneAuthorSearch(NovelSearchInterface):
         return all_novels
 
     def get_all_search_authors(self) -> list[SearchAuthorModel]:
+        # 収集対象として有効な著者だけを使う（一時停止中の著者は除く）
         with DBSessionManager.session() as session:
             search_author_service = SearchAuthorService(session)
-            return search_author_service.get_all()
+            return search_author_service.get_active()
 
     def fetch_novels_from_url(self, base_url: str) -> list[NovelSummary]:
         """指定したURLからすべてのページの小説情報を取得"""

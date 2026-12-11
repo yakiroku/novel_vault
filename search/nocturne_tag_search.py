@@ -24,9 +24,10 @@ class NocturneTagSearch(NovelSearchInterface):
         return all_novels
 
     def get_all_search_tags(self) -> list[SearchTagModel]:
+        # 収集対象として有効なタグだけを使う（一時停止中のタグは除く）
         with DBSessionManager.session() as session:
             search_tag_service = SearchTagService(session)
-            return search_tag_service.get_all()
+            return search_tag_service.get_active()
         
     def fetch_novels_from_url(self, url:str) -> list[NovelSummary]:
             
