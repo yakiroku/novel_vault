@@ -139,6 +139,8 @@ def test_excluded_novels_page_shows_reasons_and_manages_tags(monkeypatch, db_ses
     # タグ管理セクションに登録済みタグが出る
     assert "除外タグ".encode() in response.data
     assert "近親".encode() in response.data
+    # タイトルが元のサイトへのリンクになっている
+    assert b'href="https://example.com/n1/"' in response.data
     # 理由表示：一致した小説と一致なしの小説で文言が変わる
     assert "タグ「近親」に一致".encode() in response.data
     assert "タグ一致なし".encode() in response.data

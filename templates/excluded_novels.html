@@ -54,7 +54,7 @@
         <div class="result-list">
             {% for novel in novels %}
                 <article class="result-card">
-                    <h2>{{ novel.title }}</h2>
+                    <h2>{% if novel.source_url.startswith("http") %}<a href="{{ novel.source_url }}" target="_blank" rel="noopener">{{ novel.title }}<span class="visually-hidden">（新しいタブで開く）</span></a>{% else %}{{ novel.title }}{% endif %}</h2>
                     <p class="meta">著者: {{ novel.author }}</p>
                     <p class="meta">除外理由: {% if excluded_reasons.get(novel.id) %}タグ「{{ excluded_reasons[novel.id] }}」に一致{% else %}タグ一致なし（手動で除外されたか、タグ削除済み）{% endif %}{% if novel.tag_exclusion_exempt %} ／ タグ除外免除中{% endif %}</p>
                     {% if novel.description %}
