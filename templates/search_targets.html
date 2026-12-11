@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>収集対象（検索タグ・検索著者）</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    {% set menu_page = "search_targets" %}
+    {% include "_header.html" %}
+    <h1 class="page-title">収集対象</h1>
+
+    <search>
+        <form class="search-form" action="/search_targets" method="get" aria-labelledby="search-targets-heading">
+            <h2 id="search-targets-heading" class="visually-hidden">検索条件</h2>
+            <div class="search-row">
+                <div class="field-grow">
+                    <label for="q">キーワード</label>
+                    <input type="search" id="q" name="q" value="{{ keyword }}" placeholder="タグ名・著者名から検索" aria-describedby="search-targets-q-help">
+                </div>
+                <button class="search-submit" type="submit">検索</button>
+            </div>
+            <span class="hint" id="search-targets-q-help">登録されている収集タグ・収集著者の名前から絞り込んで表示します。</span>
+        </form>
+    </search>
+
+    {% macro target_section(title, description, items, kind, input_id, add_label) %}
+    <section class="search-targets-admin">
+        <h2>{{ title }}（{{ items | length }}件）</h2>
+        <p class="meta">{{ description }}</p>
+        {% if items %}
+            <ul class="search-target-list">
+                {% for item in items %}
+                    <li>
+                        <span class="search-target-name">{{ item.name }}</span>
+                        <span class="search-target-status{% if not item.enabled %} is-paused{% endif %}">{{ "有効" if item.enabled else "停止中" }}</span>
+                        <form class="search-target-toggle-form" action="/{{ kind }}/toggle" method="post">
+                            <input type="hidden" name="id" value="{{ item.id }}">
+                            <input type="hidden" name="enabled" value="{{ 0 if item.enabled else 1 }}">
+                            {% if item.enabled %}
+                                <button class="favorite-edit-button" type="submit" aria-label="{{ item.name }}を一時停止">一時停止</button>
+                            {% else %}
+                                <button class="favorite-edit-button" type="submit" aria-label="{{ item.name }}を再開">再開</button>
+                            {% endif %}
+                        </form>
+                        <form class="search-target-delete-form" action="/{{ kind }}/delete" method="post" data-name="{{ item.name }}">
+                            <input type="hidden" name="id" value="{{ item.id }}">
+                            <button class="favorite-edit-button" type="submit" aria-label="{{ item.name }}を削除">削除</button>
+                        </form>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% elif keyword %}
+            <p class="meta">キーワードに一致する{{ title }}はありません。</p>
+        {% else %}
+            <p class="meta">登録されている{{ title }}はありません。</p>
+        {% endif %}
+        <form class="search-target-add-form" action="/{{ kind }}/create" method="post">
+            <label for="{{ input_id }}">{{ add_label }}</label>
+            <input type="text" id="{{ input_id }}" name="name" maxlength="255" required>
+            <button class="favorite-edit-button" type="submit">追加</button>
+        </form>
+    </section>
+    {% endmacro %}
+
+    {{ target_section(
+        "収集タグ",
+        "有効なタグをキーワードにして、ノクターンのタグ検索で小説を集めます。一時停止中のタグは検索対象から外れます。",
+        search_tags, "search_tags", "new-search-tag", "収集タグを追加",
+    ) }}
+
+    {{ target_section(
+        "収集著者",
+        "有効な著者名をキーワードにして、ノクターンの著者検索で小説を集めます。一時停止中の著者は検索対象から外れます。",
+        search_authors, "search_authors", "new-search-author", "収集著者を追加",
+    ) }}
+
+    <script>
+        // 収集対象の削除前に確認する
+        document.querySelectorAll(".search-target-delete-form").forEach((form) => {
+            form.addEventListener("submit", (event) => {
+                const name = form.dataset.name || "";
+                if (!confirm(`「${name}」を削除します。よろしいですか？`)) {
+                    event.preventDefault();
+                }
+            });
+        });
+    </script>
+</body>
+</html>

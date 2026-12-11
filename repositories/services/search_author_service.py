@@ -9,8 +9,21 @@ class SearchAuthorService:
         self.session = session
         self.query = SearchAuthorQueries(session)
 
-    def get_all(self) -> list[SearchAuthorModel]:
-        return self.query.get_all()
-    
-    def get_by_name(self, name: str) -> SearchAuthorModel:
+    def get_all(self, keyword: str = "") -> list[SearchAuthorModel]:
+        return self.query.get_all(keyword)
+
+    def get_active(self) -> list[SearchAuthorModel]:
+        return self.query.get_active()
+
+    def get_by_name(self, name: str) -> SearchAuthorModel | None:
         return self.query.get_by_name(name)
+
+    def add(self, name: str) -> SearchAuthorModel:
+        """検索著者を追加する（停止中の同名著者があれば再開する）"""
+        return self.query.get_or_create(name.strip())
+
+    def set_enabled(self, author_id: int, enabled: bool) -> bool:
+        return self.query.set_enabled(author_id, enabled)
+
+    def delete(self, author_id: int) -> bool:
+        return self.query.delete(author_id)

@@ -21,6 +21,8 @@ from repositories.services.excluded_tag_service import ExcludedTagService
 # from repositories.services.novel_favorite_service import NovelFavoriteService
 from repositories.services.novel_favorite_service import NovelFavoriteService
 from repositories.services.novel_service import NovelService
+from repositories.services.search_author_service import SearchAuthorService
+from repositories.services.search_tag_service import SearchTagService
 from repositories.services.mhtml_import_service import (
     MhtmlImportService,
     MhtmlWorkFileFailure,
@@ -1088,6 +1090,87 @@ def delete_excluded_tag():
         with DBSessionManager.auto_commit_session() as session:
             ExcludedTagService(session).delete(tag_id_int)
     return redirect(request.referrer or "/excluded_novels")
+
+
+@app.route("/search_targets")
+def search_targets():
+    """収集対象（検索タグ・検索著者）の管理画面"""
+    keyword = request.values.get("q", "").strip()
+    with DBSessionManager.session() as session:
+        tags = SearchTagService(session).get_all(keyword)
+        authors = SearchAuthorService(session).get_all(keyword)
+    return render_template(
+        "search_targets.html",
+        keyword=keyword,
+        search_tags=tags,
+        search_authors=authors,
+    )
+
+
+def _search_target_form_id() -> int | None:
+    try:
+        return int(request.form.get("id", ""))
+    except ValueError:
+        return None
+
+
+def _add_search_target(service):
+    name = request.form.get("name", "").strip()
+    if name:
+        service.add(name)
+    return redirect(request.referrer or "/search_targets")
+
+
+def _toggle_search_target(service):
+    target_id = _search_target_form_id()
+    if target_id is not None:
+        enabled = request.form.get("enabled") == "1"
+        service.set_enabled(target_id, enabled)
+    return redirect(request.referrer or "/search_targets")
+
+
+def _delete_search_target(service):
+    target_id = _search_target_form_id()
+    if target_id is not None:
+        service.delete(target_id)
+    return redirect(request.referrer or "/search_targets")
+
+
+@app.route("/search_tags/create", methods=["POST"])
+def create_search_tag():
+    with DBSessionManager.auto_commit_session() as session:
+        return _add_search_target(SearchTagService(session))
+
+
+@app.route("/search_tags/toggle", methods=["POST"])
+def toggle_search_tag():
+    with DBSessionManager.auto_commit_session() as session:
+        return _toggle_search_target(SearchTagService(session))
+
+
+@app.route("/search_tags/delete", methods=["POST"])
+def delete_search_tag():
+    with DBSessionManager.auto_commit_session() as session:
+        return _delete_search_target(SearchTagService(session))
+
+
+@app.route("/search_authors/create", methods=["POST"])
+def create_search_author():
+    with DBSessionManager.auto_commit_session() as session:
+        return _add_search_target(SearchAuthorService(session))
+
+
+@app.route("/search_authors/toggle", methods=["POST"])
+def toggle_search_author():
+    with DBSessionManager.auto_commit_session() as session:
+        return _toggle_search_target(SearchAuthorService(session))
+
+
+@app.route("/search_authors/delete", methods=["POST"])
+def delete_search_author():
+    with DBSessionManager.auto_commit_session() as session:
+        return _delete_search_target(SearchAuthorService(session))
+
 
 # PDFプレビュー用の一時保存（アップロードされたPDFを登録確定まで保持する）
 _PREVIEW_DIR = Path(tempfile.gettempdir()) / "novel_vault_pdf_previews"
