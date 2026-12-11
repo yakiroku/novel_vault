@@ -151,7 +151,7 @@ def test_empty_chapter_content_raises():
         scraper.fetch_chapter_content("https://www.pixiv.net/novel/show.php?id=111")
 
 
-def test_non_r18_novel_metadata_returns_none():
+def test_non_category1_novel_metadata_returns_none():
     api = FakePixivAPI()
     api.detail["x_restrict"] = 0
     scraper = PixivScraper(
@@ -160,7 +160,7 @@ def test_non_r18_novel_metadata_returns_none():
     assert scraper.fetch_novel_metadata() is None
 
 
-def test_series_chapter_list_only_r18_episodes():
+def test_series_chapter_list_only_category1_episodes():
     api = FakePixivAPI()
     api.detail["series"] = {"id": 777, "title": "合成シリーズ"}
     api.series_novels[0]["x_restrict"] = 0

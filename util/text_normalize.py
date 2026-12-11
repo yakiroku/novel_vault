@@ -78,7 +78,7 @@ def strong_author_key(author: str) -> str:
 
     NFKC正規化に加え、空白・句読点・括弧・絵文字などの記号を取り除き、
     小文字化して、カタカナをひらがなへ変換する。
-    例: 「結城らい🖌小説家（区分1）」→「結城らい小説家r18」
+    例: 「結城らい🖌小説家（区分1）」→「結城らい小説家区分1」
     """
     normalized = unicodedata.normalize("NFKC", author)
     normalized = re.sub(r"[^\w]", "", normalized, flags=re.UNICODE)
