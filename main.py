@@ -50,11 +50,11 @@ def main():
     logger.info(
         f"ノクターン作者検索で {len(nocturne_author_search_list)} 件の小説を取得しました。"
     )
-    # # PIXIVタグ検索
-    # pixiv_tag_search = NovelSearchFactory.create_searcher(SearchTarget.PIXIV_TAG)
-    # logger.info("PIXIVタグ検索を実行中...")
-    # pixiv_tag_search_list = pixiv_tag_search.fetch_novel_list()
-    # logger.info(f"PIXIVタグ検索で {len(pixiv_tag_search_list)} 件の小説を取得しました。")
+    # pixivタグ検索（収集タグを共用する）
+    pixiv_tag_search = NovelSearchFactory.create_searcher(SearchTarget.PIXIV_TAG)
+    logger.info("pixivタグ検索を実行中...")
+    pixiv_tag_search_list = pixiv_tag_search.fetch_novel_list()
+    logger.info(f"pixivタグ検索で {len(pixiv_tag_search_list)} 件の小説を取得しました。")
 
     # # カクヨム検索（取得候補から除外中）
     # kakuyomu_tag_search = NovelSearchFactory.create_searcher(
@@ -70,6 +70,7 @@ def main():
     all_novels.extend(nocturne_tag_search_list)
     all_novels.extend(nocturne_weekly_tag_search_list)
     all_novels.extend(nocturne_author_search_list)
+    all_novels.extend(pixiv_tag_search_list)
     # all_novels.extend(kakuyomu_tag_search_list)
 
     # ノベルリストのアップサート
@@ -97,6 +98,16 @@ def main():
                     novel_service.delete_novel(novel.id)
                     logger.info(f"({novel_index}/{len(novel_list)}) 小説 {novel.title} を除外します。")
                     continue
+                # 別サイトの同一作品との重複関係を更新する（表示は新しい側のみ）。
+                # 後続の処理でスキップされても関係が保存されるよう、ここでコミットする
+                duplicate_of_id = novel_service.refresh_duplicate_relation(
+                    novel.id, novel_metadata.title, novel_metadata.author
+                )
+                session.commit()
+                if duplicate_of_id is not None:
+                    logger.info(
+                        f"({novel_index}/{len(novel_list)}) 小説 {novel_metadata.title} は別サイトの同一作品（ID: {duplicate_of_id}）の重複として扱います。"
+                    )
                 # タグ除外の免除が付いた小説は、タグが一致しても自動では除外しない
                 if excluded_tags and not novel.tag_exclusion_exempt:
                     matched = excluded_tag_service.find_matching_tag(

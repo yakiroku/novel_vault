@@ -1,6 +1,7 @@
 from models.novel_model import NovelModel
 from scrapes.kakuyomu_scraper import KakuyomuScraper
 from scrapes.nocturne_scraper import NocturneScraper
+from scrapes.pixiv_scraper import PixivScraper
 from scrapes.scraper_interface import NovelScraperInterface
 from shared.enums.site import Site
 
@@ -25,5 +26,7 @@ class ScraperFactory:
                 return NocturneScraper(novel)
             case Site.KAKUYOMU.value:
                 return KakuyomuScraper(novel)
+            case Site.PIXIV.value:
+                return PixivScraper(novel)
             case _:
                 raise ValueError(f"Unsupported site: {novel.source_url}")

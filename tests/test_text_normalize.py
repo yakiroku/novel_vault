@@ -1,4 +1,4 @@
-from util.text_normalize import term_variants
+from util.text_normalize import is_duplicate_work, term_variants
 
 
 def test_term_variants_include_kana_conversions():
@@ -16,3 +16,27 @@ def test_term_variants_dedupes_and_keeps_original_first():
     assert variants[0] == "よむ"
     assert len(variants) == len(set(variants))
     assert term_variants("abc") == ["abc"]
+
+
+def test_is_duplicate_work_exact_match():
+    assert is_duplicate_work("銀の鍵", "合成著者", "銀の鍵", "合成著者")
+
+
+def test_is_duplicate_work_author_kana_and_suffix_variants():
+    # カタカナ→ひらがなの差
+    assert is_duplicate_work("銀の鍵", "ゴウセイ", "銀の鍵", "ごうせい")
+    # 著者名の後ろへの付け足し（絵文字・接尾辞・括弧）
+    assert is_duplicate_work("銀の鍵", "合成著者", "銀の鍵", "合成著者🖌小説家（区分1）")
+
+
+def test_is_duplicate_work_title_minor_difference():
+    assert is_duplicate_work("【短編版】銀の鍵の物語", "合成著者", "銀の鍵の物語", "合成著者")
+
+
+def test_is_duplicate_work_rejects_different_author_or_title():
+    # タイトル一致でも著者が全く違う場合は同一作品としない
+    assert not is_duplicate_work("銀の鍵", "合成著者", "銀の鍵", "別人")
+    # 著者一致でもタイトルが違う場合は同一作品としない
+    assert not is_duplicate_work("銀の鍵", "合成著者", "赤い扉", "合成著者")
+    # 著者不明同士は一致としない
+    assert not is_duplicate_work("銀の鍵", "", "銀の鍵", "")

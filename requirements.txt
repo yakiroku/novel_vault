@@ -10,3 +10,4 @@ flask
 langchain
 langchain-text-splitters
 PyMuPDF>=1.24,<2
+pixivpy3==3.7.5

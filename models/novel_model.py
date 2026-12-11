@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING
 
 from models import Base
 from settings import LOCAL_TZ
-from sqlalchemy import Boolean, DateTime, Integer, String, Text, UniqueConstraint, Index
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 if TYPE_CHECKING:
@@ -43,6 +43,10 @@ class NovelModel(Base):
     # 除外一覧から復元した小説について、タグによる自動除外を恒常的に免除するフラグ
     tag_exclusion_exempt: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False, index=True
+    )
+    # 別サイトに同じ作品がある場合、より先に登録された小説のIDを指す（表示は新しい側のみ）
+    duplicate_of_id: Mapped[int | None] = mapped_column(
+        ForeignKey("novels.id"), nullable=True, index=True
     )
     # リレーション
     chapters: Mapped[list["ChapterModel"]] = relationship("ChapterModel", back_populates="novel")

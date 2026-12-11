@@ -1,171 +1,190 @@
-from datetime import datetime
 import re
-from bs4 import BeautifulSoup, Tag
-import requests
-from exceptions.missing_data_exception import MissingDataException
+import time
+from datetime import datetime
+from typing import Any
+
 from models.novel_model import NovelModel
 from scrapes.scraper_interface import NovelScraperInterface
 from settings import LOCAL_TZ
 from shared.schemas.chapter import Chapter
 from shared.schemas.chapter_content import ChapterContent
 from shared.schemas.novel_metadata import NovelMetadata
-from util.nocturne_helper import NocturneHelper
-from util.scraping_helper import ScrapingHelper
+from util.env_config_loader import EnvConfigLoader
+
+_SERIES_URL_RE = re.compile(r"/novel/series/(\d+)")
+_NOVEL_URL_RE = re.compile(r"(?:show\.php\?id=|/novel/)(\d+)")
+# pixiv本文中の埋め込み画像・ジャンプ等のマーカーは本文表示に不要なため除去する
+_MARKER_RE = re.compile(
+    r"\[(?:pixivimage|uploadedimage|jump|newpage|pagebreak|chapter|comment|emblem)[^\]]*\]"
+)
+_EPOCH = datetime(1970, 1, 1, 0, 0, 0, tzinfo=LOCAL_TZ)
+
+
+def _parse_datetime(value: Any) -> datetime:
+    """pixiv APIの日時文字列（ISO8601）をタイムゾーン付きdatetimeへ変換する"""
+    if isinstance(value, datetime):
+        return value.astimezone(LOCAL_TZ)
+    if not isinstance(value, str) or not value:
+        return _EPOCH
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(LOCAL_TZ)
+    except ValueError:
+        return _EPOCH
+
+
+def _error_message(response: Any) -> str | None:
+    """APIレスポンスがエラー形式ならメッセージを返し、正常ならNoneを返す"""
+    if isinstance(response, dict) and "error" in response:
+        error = response.get("error") or {}
+        if isinstance(error, dict):
+            return str(error.get("user_message") or error.get("message") or error)
+        return str(error)
+    return None
 
 
 class PixivScraper(NovelScraperInterface):
-    """Nocturneサイト専用のスクレイパークラス"""
+    """pixiv（App API via pixivpy3）専用のスクレイパークラス"""
 
-    def __init__(self, novel: NovelModel):
-        """
-        初期化
+    _shared_api: Any = None
 
-        Args:
-            base_url (str): NocturneサイトのベースURL
-        """
+    def __init__(self, novel: NovelModel, api: Any = None):
         self.novel = novel
+        self._api_override = api
+        self._episodes: list[dict] | None = None
+
+    def _get_api(self) -> Any:
+        if self._api_override is not None:
+            return self._api_override
+        if PixivScraper._shared_api is None:
+            from pixivpy3 import AppPixivAPI
+
+            api = AppPixivAPI()
+            api.auth(refresh_token=EnvConfigLoader.get_variable("PIXIV_REFRESH_TOKEN"))
+            PixivScraper._shared_api = api
+        return PixivScraper._shared_api
+
+    def _call(self, func, *args) -> dict | None:
+        """
+        APIを呼び、エラーレスポンスを処理する。
+
+        作品が見つからない場合はNoneを返し、レート制限は1回だけ待って再試行する。
+        それ以外のエラーはPixivErrorとして送出する（呼び出し側で小説単位に隔離される）。
+        """
+        from pixivpy3 import PixivError
+
+        response = func(*args)
+        message = _error_message(response)
+        if message is not None and "rate limit" in message.lower():
+            time.sleep(60)
+            response = func(*args)
+            message = _error_message(response)
+        if message is not None:
+            if "not found" in message.lower():
+                return None
+            raise PixivError(message)
+        return response if isinstance(response, dict) else {}
+
+    def _fetch_series(self, series_id: str) -> tuple[dict, list[dict]] | None:
+        """シリーズ情報とエピソード一覧（投稿日時の昇順）を取得する"""
+        response = self._call(self._get_api().novel_series, series_id)
+        if response is None:
+            return None
+        detail = response.get("novel_series_detail") or response.get("series_detail") or {}
+        episodes = list(response.get("novels") or [])
+        episodes.sort(key=lambda ep: _parse_datetime(ep.get("create_date")))
+        return detail, episodes
+
+    def _load_work(self) -> dict | None:
+        """
+        小説の作品情報（タイトル・著者・説明・タグ・最終投稿日時・完結状態・各話）を読み込む。
+
+        シリーズ作品の場合はシリーズ全体を1つの小説として扱う。
+        """
+        series_match = _SERIES_URL_RE.search(self.novel.source_url)
+        novel_match = _NOVEL_URL_RE.search(self.novel.source_url) if not series_match else None
+
+        if series_match:
+            fetched = self._fetch_series(series_match.group(1))
+            if fetched is None:
+                return None
+            series_detail, episodes = fetched
+            return self._work_from_series(series_detail, episodes)
+
+        if novel_match:
+            response = self._call(self._get_api().novel_detail, novel_match.group(1))
+            if response is None:
+                return None
+            novel = response.get("novel") or response
+            series = novel.get("series")
+            if series:
+                fetched = self._fetch_series(str(series.get("id")))
+                if fetched is None:
+                    return None
+                series_detail, episodes = fetched
+                return self._work_from_series(series_detail, episodes, fallback=novel)
+            self._episodes = [novel]
+            return {
+                "title": novel.get("title") or "タイトルなし",
+                "author": (novel.get("user") or {}).get("name") or "作者不明",
+                "description": novel.get("caption") or "",
+                "tags": [t.get("name") for t in novel.get("tags") or [] if t.get("name")],
+                "last_posted_at": _parse_datetime(novel.get("create_date")),
+                "completed": False,
+            }
+
+        return None
+
+    def _work_from_series(
+        self, series_detail: dict, episodes: list[dict], fallback: dict | None = None
+    ) -> dict:
+        self._episodes = episodes
+        user = series_detail.get("user") or (fallback or {}).get("user") or {}
+        # シリーズのタグは各話で微妙に異なるため、全話のタグを順序を保って合算する
+        tags: list[str] = []
+        for episode in episodes:
+            for tag in episode.get("tags") or []:
+                name = tag.get("name")
+                if name and name not in tags:
+                    tags.append(name)
+        last_posted_at = max(
+            (_parse_datetime(ep.get("create_date")) for ep in episodes),
+            default=_EPOCH,
+        )
+        return {
+            "title": series_detail.get("title") or (fallback or {}).get("title") or "タイトルなし",
+            "author": user.get("name") or "作者不明",
+            "description": series_detail.get("caption") or (fallback or {}).get("caption") or "",
+            "tags": tags,
+            "last_posted_at": last_posted_at,
+            "completed": bool(series_detail.get("is_concluded")),
+        }
 
     def fetch_novel_metadata(self) -> NovelMetadata | None:
-        """
-        小説のメタデータ（タイトル、著者、説明）を取得する
-
-        Args:
-            novel_id (int): 小説のID
-
-        Returns:
-            NovelMetadata: 小説のメタデータ
-        """
-        response = NocturneHelper.request(self.novel.source_url)
-        if response.status_code == 404:
+        work = self._load_work()
+        if work is None:
             return None
-        response.raise_for_status()
-
-        # BeautifulSoupを使ってHTMLを解析
-        soup = BeautifulSoup(response.text, "html.parser")
-
-        # タイトルを取得
-        title_element = soup.select_one(".p-novel__title")
-        title = title_element.text.strip() if title_element else "タイトルなし"
-
-        # 作者名を取得
-        author_element = soup.select_one(".p-novel__author")
-        author = author_element.text.strip() if author_element else "作者不明"
-        author = re.sub(r"\s+", "", author).replace("作者：", "")
-
-        # 説明文を取得
-        description_element = soup.select_one(".p-novel__summary")
-        description = description_element.text.strip() if description_element else "説明なし"
-
-        # 最終更新日時を取得
-        last_posted_at = "更新日時不明"
-        last_posted_at_element = soup.find("meta", {"name": "WWWC"})
-        if isinstance(last_posted_at_element, Tag):
-            last_posted_at = (
-                last_posted_at_element["content"] if last_posted_at_element else "更新日時不明"
-            )
-        # last_posted_atがリストの場合、最初の要素を取り出す
-        last_posted_at = ScrapingHelper.get_first_value(last_posted_at) or "更新日時不明"
-        # datetime型に変換
-        try:
-            last_posted_at_datetime = datetime.strptime(last_posted_at, "%Y/%m/%d %H:%M")
-            last_posted_at_datetime = LOCAL_TZ.localize(last_posted_at_datetime)
-        except ValueError:
-            last_posted_at_datetime = datetime(1970, 1, 1, 0, 0, 0, tzinfo=LOCAL_TZ)  # フォーマットが合わない場合はNoneにする
-
         return NovelMetadata(
-            title=title,
-            author=author,
-            description=description,
-            tags=[],
-            last_posted_at=last_posted_at_datetime,
-            completed=False,
+            title=work["title"],
+            author=work["author"],
+            description=work["description"],
+            tags=work["tags"],
+            last_posted_at=work["last_posted_at"],
+            completed=work["completed"],
         )
 
     def fetch_chapter_list(self, novel_metadata: NovelMetadata) -> list[Chapter]:
-        """
-        小説の目次（章タイトルとURL）を取得する
-
-        Args:
-            novel_id (int): 小説のID
-
-        Returns:
-            List[Chapter]: Chapterオブジェクトのリスト
-        """
-        chapters = []  # 章情報を格納するリスト
-        current_url = self.novel.source_url
-
-        while current_url:
-            response = NocturneHelper.request(current_url)
-            response.raise_for_status()
-
-            soup = BeautifulSoup(response.text, "html.parser")
-
-            # 目次の取得
-            chapter_elements = soup.select(".p-eplist__sublist")
-            for chapter in chapter_elements:
-                title_element = chapter.select_one(".p-eplist__subtitle")
-                if title_element:
-                    title = title_element.text.strip()
-                    url = title_element.get("href")
-                    url = ScrapingHelper.get_first_value(url)
-                    if url is None:
-                        raise MissingDataException("次のページURLが取得できませんでした。")
-
-                    # 投稿日時を取得
-                    update_element = chapter.select_one(".p-eplist__update")
-                    if update_element:
-                        # 投稿日時を取得（改稿日も含む）
-                        posted_at_text = update_element.text.strip().split(" ")[
-                            0
-                        ]  # 最初の日付部分を取得
-
-                        # 改稿がある場合、title属性から改稿日を取得
-                        revised_date_element = update_element.select_one("span[title]")
-                        if revised_date_element and revised_date_element.get("title"):
-                            try:
-                                revised_date = ScrapingHelper.get_first_value(
-                                    revised_date_element.get("title")
-                                )
-                                if not revised_date:
-                                    raise MissingDataException("改稿日が取得できませんでした。")
-                                posted_at = datetime.strptime(
-                                    revised_date.split(" ")[0], "%Y/%m/%d"
-                                )  # 改稿日を解析
-                                posted_at = LOCAL_TZ.localize(posted_at)
-                            except ValueError:
-                                posted_at = None  # 日付が取得できなかった場合はNoneを設定
-                        else:
-                            try:
-                                # 改稿がなければ最初の投稿日を解析
-                                posted_at = datetime.strptime(posted_at_text, "%Y/%m/%d")
-                                posted_at = LOCAL_TZ.localize(posted_at)
-                            except ValueError:
-                                posted_at = None  # 日付が取得できなかった場合はNoneを設定
-                    else:
-                        posted_at = None  # 投稿日時が見つからない場合はNone
-
-                    chapters.append(
-                        Chapter(
-                            title=title,
-                            source_url="https://novel18.syosetu.com" + url,
-                            posted_at=posted_at if posted_at else datetime(1970, 1, 1, 0, 0, 0, tzinfo=LOCAL_TZ),
-                        )
-                    )
-
-            # 次ページのリンクを取得
-            next_page_element = soup.select_one(".c-pager__item--next")
-            if next_page_element and next_page_element.get("href"):
-                url = next_page_element.get("href")
-                url = ScrapingHelper.get_first_value(url)
-                if url is None:
-                    raise MissingDataException("次のページURLが取得できませんでした。")
-                # 次のページURLを設定
-                current_url = "https://ncode.syosetu.com" + url
-            else:
-                # 次ページが無ければループを終了
-                current_url = None
-
-        if len(chapters) == 0:
+        if self._episodes is None:
+            self._load_work()
+        chapters = [
+            Chapter(
+                title=episode.get("title") or novel_metadata.title,
+                source_url=f"https://www.pixiv.net/novel/show.php?id={episode.get('id')}",
+                posted_at=_parse_datetime(episode.get("create_date")),
+            )
+            for episode in self._episodes or []
+        ]
+        chapters.sort(key=lambda c: c.posted_at)
+        if not chapters:
             chapters.append(
                 Chapter(
                     title=novel_metadata.title,
@@ -176,23 +195,11 @@ class PixivScraper(NovelScraperInterface):
         return chapters
 
     def fetch_chapter_content(self, chapter_url: str) -> ChapterContent:
-        """
-        章の内容を取得する
-
-        Args:
-            chapter_url (str): 章のURL
-
-        Returns:
-            ChapterContent: 章の本文
-        """
-        response = NocturneHelper.request(chapter_url)
-        response.raise_for_status()
-
-        soup = BeautifulSoup(response.text, "html.parser")
-
-        # 章本文がある要素を特定
-        content = soup.select_one(".p-novel__text")  # 小説本文のID
-        if content:
-            return ChapterContent(content=content.text.strip())
-        else:
-            return ChapterContent(content="コンテンツが見つかりませんでした")
+        match = _NOVEL_URL_RE.search(chapter_url)
+        if match is None:
+            return ChapterContent(content="")
+        response = self._call(self._get_api().novel_text, match.group(1))
+        if response is None:
+            return ChapterContent(content="")
+        text = response.get("novel_text") or response.get("text") or ""
+        return ChapterContent(content=_MARKER_RE.sub("", text).strip())

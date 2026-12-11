@@ -1,62 +1,106 @@
-# from bs4 import BeautifulSoup
-# from db.db_session_manager import DBSessionManager
-# from exceptions.missing_data_exception import MissingDataException
-# from repositories.services.search_tag_service import SearchTagService
-# from search.novel_search_interface import NovelSearchInterface
-# from shared.enums.site import Site
-# from shared.schemas.novel_summary import NovelSummary
-# from util.env_config_loader import EnvConfigLoader
+import logging
+import time
+import urllib.parse
+from typing import Any
 
-# from playwright.sync_api import sync_playwright
-# from bs4 import BeautifulSoup
-# from typing import List
+from db.db_session_manager import DBSessionManager
+from repositories.services.search_tag_service import SearchTagService
+from search.novel_search_interface import NovelSearchInterface
+from shared.enums.site import Site
+from shared.schemas.novel_summary import NovelSummary
+from util.env_config_loader import EnvConfigLoader
 
-# from util.pixiv_helper import PixivHelper
+logger = logging.getLogger(__name__)
 
 
-# class PixivTagSearch(NovelSearchInterface):
+class PixivTagSearch(NovelSearchInterface):
+    """pixivの小説を、収集タグ（有効なもの）で検索して一覧を取得する"""
 
-#     def fetch_novel_list(self) -> List[NovelSummary]:
-#         """複数のタグを繰り返し処理して小説の一覧を取得する"""
-#         all_novels = []
+    # 1タグあたりの取得ページ数（1ページ30件）。過剰な取得を避けるための上限
+    MAX_PAGES: int = 1
 
-#         # タグ一覧を取得
-#         with DBSessionManager.session() as session:
-#             search_tag_service = SearchTagService(session)
-#             search_tag_model_list = search_tag_service.get_all()
+    def __init__(self, api: Any = None):
+        self._api_override = api
 
-#             for tag in search_tag_model_list:
-#                 # 各タグに対応するURLを生成
-#                 base_url = EnvConfigLoader.get_variable("PIXIV_TAG_SEARCH_URL")
-#                 url = base_url.format(tag=tag.name)  # {tags} プレースホルダーを置換
-#                 html = PixivHelper.request(url)
-#                 # BeautifulSoupでHTMLをパース
-#                 soup = BeautifulSoup(html, "html.parser")
-#                 # print(html)
-#                 # href属性が"/novel/show.php?id="で始まる<a>タグを選択
-#                 novels = soup.find_all('a', href=lambda x: isinstance(x, str) and x.startswith('/novel/show.php?id='))
+    def _get_api(self) -> Any:
+        if self._api_override is not None:
+            return self._api_override
+        from pixivpy3 import AppPixivAPI
 
-#                 for novel in novels:
-#                     # タイトルを取得
-#                     title = novel.get_text(strip=True)
-#                     if not title:
-#                         continue
-#                     # if not title:
-#                     #     raise MissingDataException(
-#                     #         f"タグ '{tag}' の小説にタイトルが取得できませんでした。"
-#                     #     )
+        api = AppPixivAPI()
+        api.auth(refresh_token=EnvConfigLoader.get_variable("PIXIV_REFRESH_TOKEN"))
+        return api
 
-#                     print(title)
-#                     # URLを取得
-#                     novel_url = novel.get("href")
-#                     # if not novel_url:
-#                     #     raise MissingDataException(
-#                     #         f"タグ '{tag}' の小説にURLが取得できませんでした。"
-#                     #     )
-#                     print(novel_url)
-#                     # 小説情報を追加
-#                     # all_novels.append(
-#                     #     NovelSummary(title=title, source_url=novel_url, site=Site.NOCTURNE)
-#                     # )
+    def fetch_novel_list(self) -> list[NovelSummary]:
+        """収集タグごとに小説検索を行い、重複を除いた一覧を返す"""
+        with DBSessionManager.session() as session:
+            tags = SearchTagService(session).get_active()
 
-#         return all_novels
+        api = self._get_api()
+        summaries: dict[str, NovelSummary] = {}
+        for tag in tags:
+            for novel in self._fetch_novels_by_tag(api, tag.name):
+                summaries.setdefault(novel.source_url, novel)
+        return list(summaries.values())
+
+    def _fetch_novels_by_tag(self, api: Any, tag_name: str) -> list[NovelSummary]:
+        results: list[NovelSummary] = []
+        offset: str | None = None
+        for _ in range(self.MAX_PAGES):
+            response = api.search_novel(
+                tag_name,
+                search_target="partial_match_for_tags",
+                sort="date_desc",
+                offset=offset,
+            )
+            error = response.get("error") if isinstance(response, dict) else None
+            if error:
+                message = ""
+                if isinstance(error, dict):
+                    message = str(error.get("user_message") or error.get("message") or "")
+                if "rate limit" in message.lower():
+                    time.sleep(60)
+                    response = api.search_novel(
+                        tag_name,
+                        search_target="partial_match_for_tags",
+                        sort="date_desc",
+                        offset=offset,
+                    )
+                    error = response.get("error") if isinstance(response, dict) else None
+                if error:
+                    logger.warning("pixivタグ検索に失敗しました (%s): %s", tag_name, error)
+                    break
+
+            for novel in response.get("novels") or []:
+                series = novel.get("series")
+                if series:
+                    # シリーズ作品はシリーズ単位で1つの小説として登録する
+                    results.append(
+                        NovelSummary(
+                            title=series.get("title") or novel.get("title") or "",
+                            source_url=(
+                                f"https://www.pixiv.net/novel/series/{series.get('id')}"
+                            ),
+                            site=Site.PIXIV,
+                        )
+                    )
+                else:
+                    results.append(
+                        NovelSummary(
+                            title=novel.get("title") or "",
+                            source_url=(
+                                f"https://www.pixiv.net/novel/show.php?id={novel.get('id')}"
+                            ),
+                            site=Site.PIXIV,
+                        )
+                    )
+
+            next_url = response.get("next_url")
+            if not next_url:
+                break
+            offset = urllib.parse.parse_qs(urllib.parse.urlparse(next_url).query).get(
+                "offset", [None]
+            )[0]
+            if not offset:
+                break
+        return results

@@ -37,6 +37,7 @@ jobs:
       NOCTURNE_TAG_SEARCH_URL: "https://example.com/search?word="
       NOCTURNE_NOVEL_VIEW_URL: https://example.com/infotop/
       KAKUYOMU_TAG_SEARCH_URL: "https://example.com/kakuyomu/search?q=dummy"
+      PIXIV_REFRESH_TOKEN: "dummy-refresh-token"
 
     steps:
       - uses: actions/checkout@v4
@@ -78,6 +79,7 @@ jobs:
       NOCTURNE_TAG_SEARCH_URL: "https://example.com/search?word="
       NOCTURNE_NOVEL_VIEW_URL: https://example.com/infotop/
       KAKUYOMU_TAG_SEARCH_URL: "https://example.com/kakuyomu/search?q=dummy"
+      PIXIV_REFRESH_TOKEN: "dummy-refresh-token"
 
     steps:
       - uses: actions/checkout@v4

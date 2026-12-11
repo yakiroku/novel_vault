@@ -111,6 +111,50 @@ def _combine_term_conditions(conditions: list, match_mode: str):
     return and_(*conditions)
 
 
+def _stale_duplicate_ids(session) -> list[int]:
+    """
+    重複グループ内で表示対象でない（古い側の）小説ID一覧を返す。
+
+    グループは duplicate_of_id を持つ小説とその正（先登録の小説）で構成され、
+    除外・削除されていないメンバーのうち最終更新日時が最も新しい1つ（同点時は
+    IDの小さい方）だけが表示対象になる。
+    """
+    duplicate_rows = session.execute(
+        select(NovelModel.id, NovelModel.duplicate_of_id).where(
+            NovelModel.duplicate_of_id.is_not(None)
+        )
+    ).all()
+    if not duplicate_rows:
+        return []
+    root_ids = {row.duplicate_of_id for row in duplicate_rows}
+    member_rows = session.execute(
+        select(
+            NovelModel.id,
+            NovelModel.duplicate_of_id,
+            NovelModel.last_posted_at,
+            NovelModel.excluded,
+            NovelModel.deleted,
+        ).where(
+            or_(
+                NovelModel.id.in_(root_ids),
+                NovelModel.duplicate_of_id.is_not(None),
+            )
+        )
+    ).all()
+    groups: dict[int, list] = {}
+    for member in member_rows:
+        root_id = member.duplicate_of_id if member.duplicate_of_id is not None else member.id
+        groups.setdefault(root_id, []).append(member)
+    stale_ids: list[int] = []
+    for members in groups.values():
+        candidates = [m for m in members if not m.excluded and not m.deleted]
+        if not candidates:
+            continue
+        visible = max(candidates, key=lambda m: (m.last_posted_at, -m.id))
+        stale_ids.extend(m.id for m in members if m.id != visible.id)
+    return stale_ids
+
+
 def _find_first_variant(text: str, variants: list[str]) -> tuple[int, int]:
     """テキスト中に最初に現れる表記の位置と長さを返す（無ければ -1, 0）"""
     lowered = text.lower()
@@ -187,6 +231,7 @@ def search():
     history_results = []
     history_total = 0
     history_searched = False
+    stale_duplicate_ids: list[int] = []
 
     with DBSessionManager.session() as session:
         if novel_id_filter:
@@ -290,6 +335,10 @@ def search():
             else:
                 matched_chapter_ids = union(*match_subqueries).subquery()
 
+            # 別サイトの同一作品では新しい側だけを表示する（作品で絞り込み中は除く）
+            if not novel_id_filter:
+                stale_duplicate_ids = _stale_duplicate_ids(session)
+
             # タグ絞り込み（複数指定時はすべて含む小説に絞るAND条件）
             tag_novel_subquery = None
             if tag_names_filter:
@@ -315,6 +364,8 @@ def search():
             )
             if novel_id_filter:
                 count_stmt = count_stmt.filter(ChapterModel.novel_id == int(novel_id_filter))
+            if stale_duplicate_ids:
+                count_stmt = count_stmt.filter(NovelModel.id.notin_(stale_duplicate_ids))
             if tag_novel_subquery is not None:
                 count_stmt = count_stmt.filter(NovelModel.id.in_(tag_novel_subquery))
             
@@ -365,6 +416,8 @@ def search():
             )
             if novel_id_filter:
                 id_stmt = id_stmt.filter(ChapterModel.novel_id == int(novel_id_filter))
+            if stale_duplicate_ids:
+                id_stmt = id_stmt.filter(NovelModel.id.notin_(stale_duplicate_ids))
             if tag_novel_subquery is not None:
                 id_stmt = id_stmt.filter(NovelModel.id.in_(tag_novel_subquery))
 
@@ -603,6 +656,8 @@ def search():
                 NovelModel.excluded == False,
                 _combine_term_conditions(_history_per_term_conditions, match_mode),
             ]
+            if stale_duplicate_ids:
+                _history_conditions.append(NovelModel.id.notin_(stale_duplicate_ids))
             if novel_id_filter:
                 _history_conditions.append(
                     ChapterModel.novel_id == int(novel_id_filter)
