@@ -58,7 +58,7 @@ class PixivTagSearch(NovelSearchInterface):
                 message = ""
                 if isinstance(error, dict):
                     message = str(error.get("user_message") or error.get("message") or "")
-                if "rate limit" in message.lower():
+                if "rate limit" in message.lower() or "too many" in message.lower():
                     time.sleep(60)
                     response = api.search_novel(
                         tag_name,

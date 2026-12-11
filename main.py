@@ -51,10 +51,15 @@ def main():
         f"ノクターン作者検索で {len(nocturne_author_search_list)} 件の小説を取得しました。"
     )
     # pixivタグ検索（収集タグを共用する）
-    pixiv_tag_search = NovelSearchFactory.create_searcher(SearchTarget.PIXIV_TAG)
-    logger.info("pixivタグ検索を実行中...")
-    pixiv_tag_search_list = pixiv_tag_search.fetch_novel_list()
-    logger.info(f"pixivタグ検索で {len(pixiv_tag_search_list)} 件の小説を取得しました。")
+    # 認証エラー等が起きてもノクターン側の収集を止めないよう、失敗時はスキップする
+    try:
+        pixiv_tag_search = NovelSearchFactory.create_searcher(SearchTarget.PIXIV_TAG)
+        logger.info("pixivタグ検索を実行中...")
+        pixiv_tag_search_list = pixiv_tag_search.fetch_novel_list()
+        logger.info(f"pixivタグ検索で {len(pixiv_tag_search_list)} 件の小説を取得しました。")
+    except Exception:
+        logger.exception("pixivタグ検索に失敗したためスキップします。")
+        pixiv_tag_search_list = []
 
     # # カクヨム検索（取得候補から除外中）
     # kakuyomu_tag_search = NovelSearchFactory.create_searcher(

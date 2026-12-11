@@ -74,7 +74,9 @@ class PixivScraper(NovelScraperInterface):
 
         response = func(*args)
         message = _error_message(response)
-        if message is not None and "rate limit" in message.lower():
+        if message is not None and (
+            "rate limit" in message.lower() or "too many" in message.lower()
+        ):
             time.sleep(60)
             response = func(*args)
             message = _error_message(response)
