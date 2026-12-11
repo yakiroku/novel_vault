@@ -116,8 +116,8 @@
             <p class="meta">登録されているpixiv収集著者はありません。</p>
         {% endif %}
         <form class="search-target-add-form" action="/pixiv_authors/create" method="post">
-            <label for="new-pixiv-author-id">pixivユーザーID</label>
-            <input type="text" id="new-pixiv-author-id" name="user_id" inputmode="numeric" pattern="[0-9]+" required>
+            <label for="new-pixiv-author-id">pixivユーザーIDまたはプロフィールURL</label>
+            <input type="text" id="new-pixiv-author-id" name="user_id" placeholder="12345 または https://www.pixiv.net/users/12345" required>
             <label for="new-pixiv-author-name">表示名（任意）</label>
             <input type="text" id="new-pixiv-author-name" name="name" maxlength="255" placeholder="管理画面での表示用">
             <button class="favorite-edit-button" type="submit">追加</button>
