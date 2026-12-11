@@ -200,12 +200,30 @@
         </section>
     {% endif %}
 
-    <form action="/pdf_upload" method="post" enctype="multipart/form-data">
+    <form id="pdf-upload-form" action="/pdf_upload" method="post" enctype="multipart/form-data">
         <input type="hidden" name="action" value="preview">
         <div class="field">
             <label for="pdf_file">PDFファイル <span aria-hidden="true">*</span></label>
             <input type="file" id="pdf_file" name="pdf_file" accept="application/pdf,.pdf" multiple required aria-describedby="pdf_file-help">
             <span class="hint" id="pdf_file-help">上限50MB（合計）。テキスト層のあるPDFのみ登録できます（スキャン画像のみのPDFは登録できません）。複数ファイルはファイル名順に1作品の章として登録され、プレビューは省略されます。</span>
+        </div>
+
+        <div class="field">
+            <fieldset>
+                <legend>登録先</legend>
+                <label class="check-label"><input type="radio" name="register_target" value="new" checked> 新規作品として登録</label>
+                <label class="check-label"><input type="radio" name="register_target" value="existing"> 既存作品に追加（続編など）</label>
+            </fieldset>
+            <div id="existing-novel-select-wrap" hidden>
+                <label for="existing_novel_id">追加先の作品</label>
+                <select id="existing_novel_id" name="existing_novel_id">
+                    <option value="">選択してください</option>
+                    {% for novel in local_novels %}
+                        <option value="{{ novel.novel_id }}" data-title="{{ novel.title }}" data-author="{{ novel.author }}" data-description="{{ novel.description }}" data-tags="{{ novel.tags | join(',') }}">{{ novel.title }}（{{ novel.format_label }}・{{ novel.chapter_count }}章）</option>
+                    {% endfor %}
+                </select>
+                <span class="hint">続編ファイルを追加する場合に選びます。タイトル・著者はその作品のものが使われ、説明・タグは入力欄の内容で保存されます。</span>
+            </div>
         </div>
 
         <div class="field">
@@ -217,7 +235,12 @@
 
         <div class="field">
             <label for="author">著者</label>
-            <input type="text" id="author" name="author" value="{{ form.author }}">
+            <input type="text" id="author" name="author" value="{{ form.author }}" list="author-suggestions">
+            <datalist id="author-suggestions">
+                {% for author_name in author_suggestions %}
+                    <option value="{{ author_name }}"></option>
+                {% endfor %}
+            </datalist>
         </div>
 
         <div class="field">
@@ -229,6 +252,16 @@
             <label for="tags">タグ</label>
             <input type="text" id="tags" name="tags" value="{{ form.tags }}" aria-describedby="tags-help">
             <span class="hint" id="tags-help">カンマ・読点・スペース区切りで複数指定できます。「#」付きでも登録できます。</span>
+            {% if tag_suggestions %}
+                <div class="tag-suggestions-row">
+                    <span class="targets-label">よく使うタグ</span>
+                    <ul class="chips">
+                        {% for tag_name in tag_suggestions %}
+                            <li><button type="button" class="chip fav-tag-suggest" data-tag="{{ tag_name }}">{{ tag_name }}</button></li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            {% endif %}
         </div>
 
         <div class="field">
@@ -313,6 +346,74 @@
                     alert("削除に失敗しました。");
                 }
             });
+        });
+
+        // 登録先（新規／既存への追加）の切り替えと、既存作品情報の自動入力
+        const existingWrap = document.getElementById("existing-novel-select-wrap");
+        const existingSelect = document.getElementById("existing_novel_id");
+        const titleInput = document.getElementById("title");
+        const authorInput = document.getElementById("author");
+        const descriptionInput = document.getElementById("description");
+        const tagsInput = document.getElementById("tags");
+        const applyRegisterTarget = () => {
+            const isExisting =
+                document.querySelector('input[name="register_target"]:checked')?.value === "existing";
+            if (existingWrap) existingWrap.hidden = !isExisting;
+            if (titleInput) titleInput.disabled = isExisting;
+            if (authorInput) authorInput.disabled = isExisting;
+        };
+        document.querySelectorAll('input[name="register_target"]').forEach((radio) => {
+            radio.addEventListener("change", applyRegisterTarget);
+        });
+        applyRegisterTarget();
+        existingSelect?.addEventListener("change", () => {
+            const option = existingSelect.options[existingSelect.selectedIndex];
+            if (!option || !option.value) return;
+            titleInput.value = option.dataset.title || "";
+            authorInput.value = option.dataset.author || "";
+            descriptionInput.value = option.dataset.description || "";
+            tagsInput.value = option.dataset.tags || "";
+        });
+
+        // ファイル選択時にタイトル欄が空ならファイル名から自動入力する
+        document.getElementById("pdf_file")?.addEventListener("change", (event) => {
+            const file = event.target.files && event.target.files[0];
+            if (!file || titleInput.value.trim()) return;
+            titleInput.value = file.name.replace(/\.pdf$/i, "");
+        });
+
+        // よく使うタグのチップをタグ入力欄へ追加する
+        document.querySelectorAll(".fav-tag-suggest").forEach((chip) => {
+            chip.addEventListener("click", () => {
+                const current = tagsInput.value.split(/[,、\s]+/).map((t) => t.trim()).filter(Boolean);
+                if (!current.includes(chip.dataset.tag)) {
+                    current.push(chip.dataset.tag);
+                }
+                tagsInput.value = current.join(",");
+                tagsInput.focus();
+            });
+        });
+
+        // 著者・タグ・説明の前回入力を覚えて次回に自動入力する
+        const rememberKeys = {
+            author: "novel-vault:upload-author",
+            tags: "novel-vault:upload-tags",
+            description: "novel-vault:upload-description",
+        };
+        const rememberFields = { author: authorInput, tags: tagsInput, description: descriptionInput };
+        for (const [key, el] of Object.entries(rememberFields)) {
+            if (!el) continue;
+            try {
+                const saved = localStorage.getItem(rememberKeys[key]);
+                if (saved && !el.value) el.value = saved;
+            } catch {}
+        }
+        document.getElementById("pdf-upload-form")?.addEventListener("submit", () => {
+            try {
+                for (const [key, el] of Object.entries(rememberFields)) {
+                    if (el && !el.disabled) localStorage.setItem(rememberKeys[key], el.value);
+                }
+            } catch {}
         });
     </script>
 </body>

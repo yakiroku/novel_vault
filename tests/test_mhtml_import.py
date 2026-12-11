@@ -173,7 +173,21 @@ def _session_cm(session):
     yield session
 
 
-def test_mhtml_upload_page_renders():
+def _use_synthetic_db(monkeypatch, db_session):
+    from db.db_session_manager import DBSessionManager
+
+    monkeypatch.setattr(
+        DBSessionManager, "session", staticmethod(lambda: _session_cm(db_session))
+    )
+    monkeypatch.setattr(
+        DBSessionManager,
+        "auto_commit_session",
+        staticmethod(lambda: _session_cm(db_session)),
+    )
+
+
+def test_mhtml_upload_page_renders(monkeypatch, db_session):
+    _use_synthetic_db(monkeypatch, db_session)
     from app import app
 
     response = app.test_client().get("/mhtml_upload")
@@ -182,7 +196,8 @@ def test_mhtml_upload_page_renders():
     assert b'name="mhtml_file"' in response.data
 
 
-def test_mhtml_upload_rejects_wrong_extension():
+def test_mhtml_upload_rejects_wrong_extension(monkeypatch, db_session):
+    _use_synthetic_db(monkeypatch, db_session)
     from app import app
 
     response = app.test_client().post(
@@ -195,14 +210,8 @@ def test_mhtml_upload_rejects_wrong_extension():
 
 
 def test_mhtml_upload_registers_html_file(monkeypatch, db_session):
+    _use_synthetic_db(monkeypatch, db_session)
     from app import app
-    from db.db_session_manager import DBSessionManager
-
-    monkeypatch.setattr(
-        DBSessionManager,
-        "auto_commit_session",
-        staticmethod(lambda: _session_cm(db_session)),
-    )
 
     html = "<html><body><h1>アップロード題</h1><p>アップロード本文です。</p></body></html>"
     response = app.test_client().post(

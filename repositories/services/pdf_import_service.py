@@ -6,6 +6,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from models.novel_model import NovelModel
 from repositories.services.chapter_service import ChapterService
 from repositories.services.novel_service import NovelService
 from settings import LOCAL_TZ
@@ -262,6 +263,108 @@ class PdfImportService:
             novel_id=novel.id,
             title=resolved_title,
             source_url=novel_source_url,
+            successes=successes,
+            failures=failures,
+        )
+
+    def import_pdf_to_existing(
+        self,
+        novel_id: int,
+        files: list[tuple[bytes, str]],
+        *,
+        description: str = "",
+        tags: str | list[str] | None = None,
+        pages_per_chapter: int = 10,
+        is_vertical: bool = False,
+    ) -> PdfWorkImportResult:
+        """
+        既存のローカル作品へファイルを追加する（続編の登録用）。
+
+        タイトル・著者は既存の作品情報を維持し、説明・タグは指定値で更新する。
+        ファイルはファイル名の自然順に並べ替え、章はその順序で末尾に追加する。
+        抽出に失敗したファイルは失敗一覧に入れて処理を続ける。
+        """
+        self._validate_pages_per_chapter(pages_per_chapter)
+
+        novel = self.session.get(NovelModel, novel_id)
+        if novel is None or novel.site != Site.LOCAL.value:
+            raise ValueError("追加先の作品が見つかりませんでした。")
+
+        sorted_files = sorted(files, key=lambda item: natural_sort_key(item[1]))
+        extracted_items: list[tuple[str, bytes, PdfExtractResult]] = []
+        failures: list[PdfWorkFileFailure] = []
+        for pdf_bytes, filename in sorted_files:
+            try:
+                extracted = self.preview_pdf(pdf_bytes, is_vertical=is_vertical)
+            except ValueError as e:
+                failures.append(PdfWorkFileFailure(filename=filename, error=str(e)))
+                continue
+            extracted_items.append((filename, pdf_bytes, extracted))
+
+        if not extracted_items:
+            return PdfWorkImportResult(
+                novel_id=novel.id,
+                title=novel.title,
+                source_url=novel.source_url,
+                successes=[],
+                failures=failures,
+            )
+
+        now = datetime.now(LOCAL_TZ)
+        NovelService(self.session).update(
+            source_url=novel.source_url,
+            novel_metadata=NovelMetadata(
+                title=novel.title,
+                author=novel.author,
+                description=(description or "").strip(),
+                tags=self._normalize_tags(tags),
+                last_posted_at=now,
+                completed=False,
+            ),
+        )
+
+        chapter_service = ChapterService(self.session)
+        successes: list[PdfWorkFileSuccess] = []
+        for filename, pdf_bytes, extracted in extracted_items:
+            file_title = extracted.title or Path(filename).stem
+            file_hash = hashlib.sha256(pdf_bytes).hexdigest()[:16]
+            chunks = self._chapter_chunks(extracted, pages_per_chapter)
+            first_chapter_id: int | None = None
+            for chunk_number, start, end, content in chunks:
+                chapter_title = (
+                    file_title
+                    if len(chunks) == 1
+                    else f"{file_title}（p.{start + 1}〜{end}）"
+                )
+                chapter_source_url = f"{novel.source_url}#file-{file_hash}-{chunk_number}"
+                chapter_service.upsert(
+                    novel_id=novel.id,
+                    chapter=Chapter(
+                        title=chapter_title,
+                        source_url=chapter_source_url,
+                        posted_at=now,
+                    ),
+                    chapter_content=ChapterContent(content=content),
+                )
+                if first_chapter_id is None:
+                    first = chapter_service.get_chapter_by_source_url(chapter_source_url)
+                    first_chapter_id = first.id if first is not None else None
+
+            successes.append(
+                PdfWorkFileSuccess(
+                    filename=filename,
+                    title=file_title,
+                    chapter_count=len(chunks),
+                    first_chapter_id=first_chapter_id,
+                    page_count=extracted.page_count,
+                    total_chars=extracted.total_chars,
+                )
+            )
+
+        return PdfWorkImportResult(
+            novel_id=novel.id,
+            title=novel.title,
+            source_url=novel.source_url,
             successes=successes,
             failures=failures,
         )

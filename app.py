@@ -996,8 +996,85 @@ def _load_pdf_preview(token: str) -> tuple[bytes, str] | None:
         return None
 
 
+def _upload_page_data():
+    """アップロード画面用の既存ローカル小説・著者候補・人気タグをまとめて取得する"""
+    with DBSessionManager.session() as session:
+        local_rows = (
+            session.query(NovelModel)
+            .filter(NovelModel.site == Site.LOCAL.value)
+            .order_by(NovelModel.created_at.desc())
+            .all()
+        )
+
+        local_novels = []
+        if local_rows:
+            local_ids = [novel.id for novel in local_rows]
+            chapter_counts = {
+                novel_id: count
+                for novel_id, count in session.execute(
+                    select(ChapterModel.novel_id, func.count(ChapterModel.id))
+                    .filter(ChapterModel.novel_id.in_(local_ids))
+                    .group_by(ChapterModel.novel_id)
+                ).all()
+            }
+            tags_by_novel: dict[int, set[str]] = {}
+            for novel_id, tag_name in session.execute(
+                select(NovelTagModel.novel_id, TagModel.name)
+                .join(TagModel, TagModel.id == NovelTagModel.tag_id)
+                .filter(NovelTagModel.novel_id.in_(local_ids))
+            ).fetchall():
+                tags_by_novel.setdefault(novel_id, set()).add(tag_name)
+
+            for novel in local_rows:
+                local_novels.append(
+                    {
+                        "novel_id": novel.id,
+                        "title": novel.title,
+                        "author": novel.author,
+                        "description": novel.description,
+                        "tags": sorted(tags_by_novel.get(novel.id, [])),
+                        "chapter_count": chapter_counts.get(novel.id, 0),
+                        "format_label": _local_format_label(novel.source_url),
+                    }
+                )
+
+        author_suggestions = (
+            session.execute(
+                select(NovelModel.author)
+                .where(NovelModel.author != "")
+                .group_by(NovelModel.author)
+                .order_by(desc(func.count(NovelModel.id)), asc(NovelModel.author))
+                .limit(50)
+            )
+            .scalars()
+            .all()
+        )
+        tag_suggestions = (
+            session.execute(
+                select(TagModel.name)
+                .join(NovelTagModel, NovelTagModel.tag_id == TagModel.id)
+                .join(NovelModel, NovelModel.id == NovelTagModel.novel_id)
+                .filter(NovelModel.excluded == False)
+                .group_by(TagModel.name)
+                .order_by(desc(func.count(NovelTagModel.novel_id)), asc(TagModel.name))
+                .limit(20)
+            )
+            .scalars()
+            .all()
+        )
+        return local_novels, author_suggestions, tag_suggestions
+
+
 def _render_pdf_upload(
-    error=None, form=None, result=None, preview=None, work_result=None, status=200
+    error=None,
+    form=None,
+    result=None,
+    preview=None,
+    work_result=None,
+    local_novels=None,
+    author_suggestions=None,
+    tag_suggestions=None,
+    status=200,
 ):
     if form is None:
         form = {
@@ -1008,6 +1085,11 @@ def _render_pdf_upload(
             "pages_per_chapter": "10",
             "layout": "horizontal",
         }
+    if local_novels is None or author_suggestions is None or tag_suggestions is None:
+        _local_novels, _authors, _tags = _upload_page_data()
+        local_novels = _local_novels if local_novels is None else local_novels
+        author_suggestions = _authors if author_suggestions is None else author_suggestions
+        tag_suggestions = _tags if tag_suggestions is None else tag_suggestions
     return (
         render_template(
             "pdf_upload.html",
@@ -1016,6 +1098,9 @@ def _render_pdf_upload(
             result=result,
             preview=preview,
             work_result=work_result,
+            local_novels=local_novels,
+            author_suggestions=author_suggestions,
+            tag_suggestions=tag_suggestions,
         ),
         status,
     )
@@ -1095,6 +1180,50 @@ def pdf_upload():
         return _render_pdf_upload(
             error="PDFファイルを選択してください。", form=form, status=400
         )
+
+    # 既存作品への追加（続編など）はプレビューを経由せず、そのまま登録する
+    if request.form.get("register_target") == "existing":
+        try:
+            existing_novel_id = int(request.form.get("existing_novel_id", ""))
+        except ValueError:
+            return _render_pdf_upload(
+                error="追加先の作品を選択してください。", form=form, status=400
+            )
+
+        accepted_existing: list[tuple[bytes, str]] = []
+        existing_failures: list[PdfWorkFileFailure] = []
+        for uploaded_file in uploaded_files:
+            if uploaded_file.filename.lower().endswith(".pdf"):
+                accepted_existing.append((uploaded_file.read(), uploaded_file.filename))
+            else:
+                existing_failures.append(
+                    PdfWorkFileFailure(
+                        filename=uploaded_file.filename,
+                        error="PDFファイル（.pdf）を選択してください。",
+                    )
+                )
+        try:
+            with DBSessionManager.auto_commit_session() as session:
+                existing_work_result = PdfImportService(session).import_pdf_to_existing(
+                    existing_novel_id,
+                    accepted_existing,
+                    description=form["description"],
+                    tags=form["tags"],
+                    pages_per_chapter=pages_per_chapter,
+                    is_vertical=form["layout"] == "vertical",
+                )
+        except ValueError as e:
+            return _render_pdf_upload(error=str(e), form=form, status=400)
+        except Exception:
+            app.logger.exception("PDFの追加登録に失敗しました")
+            return _render_pdf_upload(
+                error="PDFの追加登録に失敗しました。しばらくしてからもう一度お試しください。",
+                form=form,
+                status=500,
+            )
+
+        existing_work_result.failures = existing_failures + existing_work_result.failures
+        return _render_pdf_upload(form=form, work_result=existing_work_result)
 
     # 複数ファイルは同一作品としてまとめて登録する（プレビューは経由しない）
     if len(uploaded_files) > 1:
@@ -1184,12 +1313,33 @@ def pdf_upload():
     return _render_pdf_upload(form=form, preview=preview)
 
 
-def _render_mhtml_upload(error=None, form=None, result=None, work_result=None, status=200):
+def _render_mhtml_upload(
+    error=None,
+    form=None,
+    result=None,
+    work_result=None,
+    local_novels=None,
+    author_suggestions=None,
+    tag_suggestions=None,
+    status=200,
+):
     if form is None:
         form = {"title": "", "author": "", "description": "", "tags": ""}
+    if local_novels is None or author_suggestions is None or tag_suggestions is None:
+        _local_novels, _authors, _tags = _upload_page_data()
+        local_novels = _local_novels if local_novels is None else local_novels
+        author_suggestions = _authors if author_suggestions is None else author_suggestions
+        tag_suggestions = _tags if tag_suggestions is None else tag_suggestions
     return (
         render_template(
-            "mhtml_upload.html", error=error, form=form, result=result, work_result=work_result
+            "mhtml_upload.html",
+            error=error,
+            form=form,
+            result=result,
+            work_result=work_result,
+            local_novels=local_novels,
+            author_suggestions=author_suggestions,
+            tag_suggestions=tag_suggestions,
         ),
         status,
     )
@@ -1214,6 +1364,56 @@ def mhtml_upload():
         return _render_mhtml_upload(
             error="MHTML / HTMLファイルを選択してください。", form=form, status=400
         )
+
+    # 既存作品への追加（続編など）はそのまま登録する
+    if request.form.get("register_target") == "existing":
+        try:
+            existing_novel_id = int(request.form.get("existing_novel_id", ""))
+        except ValueError:
+            return _render_mhtml_upload(
+                error="追加先の作品を選択してください。", form=form, status=400
+            )
+
+        accepted_existing_mhtml: list[tuple[bytes, str]] = []
+        existing_mhtml_failures: list[MhtmlWorkFileFailure] = []
+        for uploaded_file in uploaded_files:
+            if uploaded_file.filename.lower().endswith(
+                (".mhtml", ".mht", ".html", ".htm")
+            ):
+                accepted_existing_mhtml.append(
+                    (uploaded_file.read(), uploaded_file.filename)
+                )
+            else:
+                existing_mhtml_failures.append(
+                    MhtmlWorkFileFailure(
+                        filename=uploaded_file.filename,
+                        error="MHTMLファイル（.mhtml / .mht）またはHTMLファイル（.html / .htm）を選択してください。",
+                    )
+                )
+        try:
+            with DBSessionManager.auto_commit_session() as session:
+                existing_mhtml_work_result = MhtmlImportService(
+                    session
+                ).import_mhtml_to_existing(
+                    existing_novel_id,
+                    accepted_existing_mhtml,
+                    description=form["description"],
+                    tags=form["tags"],
+                )
+        except ValueError as e:
+            return _render_mhtml_upload(error=str(e), form=form, status=400)
+        except Exception:
+            app.logger.exception("MHTMLの追加登録に失敗しました")
+            return _render_mhtml_upload(
+                error="MHTMLの追加登録に失敗しました。しばらくしてからもう一度お試しください。",
+                form=form,
+                status=500,
+            )
+
+        existing_mhtml_work_result.failures = (
+            existing_mhtml_failures + existing_mhtml_work_result.failures
+        )
+        return _render_mhtml_upload(form=form, work_result=existing_mhtml_work_result)
 
     # 複数ファイルは同一作品としてまとめて登録する
     if len(uploaded_files) > 1:
