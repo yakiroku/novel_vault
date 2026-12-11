@@ -214,6 +214,7 @@ def test_tag_search_dedupes_series_and_paginates(monkeypatch, db_session):
     _use_synthetic_db(monkeypatch, db_session)
 
     searcher = PixivTagSearch(api=FakeSearchAPI())
+    assert searcher.MAX_PAGES == 3
     searcher.MAX_PAGES = 2
     results = searcher.fetch_novel_list()
 
