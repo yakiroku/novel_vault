@@ -61,6 +61,16 @@ def main():
         logger.exception("pixivタグ検索に失敗したためスキップします。")
         pixiv_tag_search_list = []
 
+    # pixiv著者検索（ユーザーIDで登録した著者の小説を集める）
+    try:
+        pixiv_author_search = NovelSearchFactory.create_searcher(SearchTarget.PIXIV_AUTHOR)
+        logger.info("pixiv著者検索を実行中...")
+        pixiv_author_search_list = pixiv_author_search.fetch_novel_list()
+        logger.info(f"pixiv著者検索で {len(pixiv_author_search_list)} 件の小説を取得しました。")
+    except Exception:
+        logger.exception("pixiv著者検索に失敗したためスキップします。")
+        pixiv_author_search_list = []
+
     # # カクヨム検索（取得候補から除外中）
     # kakuyomu_tag_search = NovelSearchFactory.create_searcher(
     #     SearchTarget.KAKUYOMU_TAG
@@ -76,6 +86,7 @@ def main():
     all_novels.extend(nocturne_weekly_tag_search_list)
     all_novels.extend(nocturne_author_search_list)
     all_novels.extend(pixiv_tag_search_list)
+    all_novels.extend(pixiv_author_search_list)
     # all_novels.extend(kakuyomu_tag_search_list)
 
     # ノベルリストのアップサート

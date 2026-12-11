@@ -17,3 +17,4 @@ from models.paragraph_model import ParagraphModel
 from models.search_author_model import SearchAuthorModel
 from models.novel_favorite_model import NovelFavoriteModel
 from models.novel_favorite_tag_model import NovelFavoriteTagModel
+from models.pixiv_author_model import PixivAuthorModel

@@ -8,3 +8,4 @@ class SearchTarget(Enum):
     NOCTURNE_WEEKLY_TAG = "nocturne_weekly_tag" 
     NOCTURNE_AUTHOR = "nocturne_author"
     KAKUYOMU_TAG = "kakuyomu_tag"
+    PIXIV_AUTHOR = "pixiv_author"
