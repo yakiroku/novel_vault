@@ -40,6 +40,10 @@ class NovelModel(Base):
     )  # 除外フラグを追加
     deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    # 除外一覧から復元した小説について、タグによる自動除外を恒常的に免除するフラグ
+    tag_exclusion_exempt: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False, index=True
+    )
     # リレーション
     chapters: Mapped[list["ChapterModel"]] = relationship("ChapterModel", back_populates="novel")
     novel_tags: Mapped[list["NovelTagModel"]] = relationship(

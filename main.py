@@ -97,22 +97,18 @@ def main():
                     novel_service.delete_novel(novel.id)
                     logger.info(f"({novel_index}/{len(novel_list)}) 小説 {novel.title} を除外します。")
                     continue
-                if excluded_tags is not None:
-                    excluded_flg = False
-                    for excluded_tag in excluded_tags:
-                        # excluded_tag.nameがnovel_metadata.tagsのどれかに部分一致する場合
-                        for tag in novel_metadata.tags:
-                            if excluded_tag.name in tag:
-                                # 部分一致した場合にログを出力
-                                novel_service.exclude_novel(novel.id)
-                                logger.info(
-                                    f"({novel_index}/{len(novel_list)}) 小説 {novel.title} のタグ '{tag}' が除外タグ '{excluded_tag.name}' と部分一致しました。"
-                                )
-                                # 小説の処理をスキップして次の小説に進む
-                                excluded_flg = True
-                                break
-
-                    if excluded_flg == True:
+                # タグ除外の免除が付いた小説は、タグが一致しても自動では除外しない
+                if excluded_tags and not novel.tag_exclusion_exempt:
+                    matched = excluded_tag_service.find_matching_tag(
+                        novel_metadata.tags, excluded_tags
+                    )
+                    if matched is not None:
+                        matched_tag, excluded_tag_name = matched
+                        novel_service.exclude_novel(novel.id)
+                        logger.info(
+                            f"({novel_index}/{len(novel_list)}) 小説 {novel.title} のタグ '{matched_tag}' が除外タグ '{excluded_tag_name}' と部分一致しました。"
+                        )
+                        # 小説の処理をスキップして次の小説に進む
                         continue
 
                 if novel.completed != novel_metadata.completed:
