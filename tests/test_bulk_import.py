@@ -1,0 +1,280 @@
+import io
+from contextlib import contextmanager
+from datetime import datetime
+
+import pymupdf
+
+from models.chapter_history_model import ChapterHistoryModel
+from models.chapter_model import ChapterModel
+from models.novel_favorite_model import NovelFavoriteModel
+from models.novel_model import NovelModel
+from models.novel_tag_model import NovelTagModel
+from models.paragraph_model import ParagraphModel
+from models.tag_model import TagModel
+from repositories.services.mhtml_import_service import MhtmlImportService
+from repositories.services.novel_favorite_service import NovelFavoriteService
+from repositories.services.novel_service import NovelService
+from repositories.services.pdf_import_service import PdfImportService
+from settings import LOCAL_TZ
+
+BASE_TIME = LOCAL_TZ.localize(datetime(2026, 12, 1, 10, 0))
+
+
+def _pdf_bytes(text, title=None):
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 72), text, fontsize=12)
+    if title:
+        doc.set_metadata({"title": title})
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def _html_bytes(heading, body):
+    html = f"<html><body><h1>{heading}</h1><p>{body}</p></body></html>"
+    return html.encode("utf-8")
+
+
+# --- サービス: PDF一括登録 ---
+
+
+def test_pdf_work_registers_files_as_one_novel_in_filename_order(db_session):
+    ep1 = _pdf_bytes("Episode one body text.", title="Episode 1")
+    ep2 = _pdf_bytes("Episode two body text.", title="Episode 2")
+
+    result = PdfImportService(db_session).import_pdf_work(
+        [(ep2, "第2話.pdf"), (ep1, "第1話.pdf")],
+        title="まとめ作品",
+        author="著者名",
+        pages_per_chapter=10,
+    )
+    db_session.commit()
+
+    assert result.novel_id is not None
+    novel = db_session.get(NovelModel, result.novel_id)
+    assert novel.title == "まとめ作品"
+    assert novel.author == "著者名"
+    assert novel.site == "ローカル"
+    assert novel.source_url.startswith("pdfwork:")
+    assert [s.filename for s in result.successes] == ["第1話.pdf", "第2話.pdf"]
+    assert result.failures == []
+
+    chapters = (
+        db_session.query(ChapterModel)
+        .filter_by(novel_id=novel.id)
+        .order_by(ChapterModel.id.asc())
+        .all()
+    )
+    assert [c.title for c in chapters] == ["Episode 1", "Episode 2"]
+
+
+def test_pdf_work_isolates_failed_file(db_session):
+    good = _pdf_bytes("Good episode body text.", title="Episode 1")
+
+    result = PdfImportService(db_session).import_pdf_work(
+        [(b"not a pdf", "第2話.pdf"), (good, "第1話.pdf")],
+        title="まとめ作品",
+    )
+    db_session.commit()
+
+    assert result.novel_id is not None
+    assert len(result.successes) == 1
+    assert len(result.failures) == 1
+    assert result.failures[0].filename == "第2話.pdf"
+
+
+# --- サービス: MHTML一括登録 ---
+
+
+def test_mhtml_work_registers_files_as_one_novel(db_session):
+    ep1 = _html_bytes("第1話", "Episode one body.")
+    ep2 = _html_bytes("第2話", "Episode two body.")
+
+    result = MhtmlImportService(db_session).import_mhtml_work(
+        [(ep2, "ep2.html"), (ep1, "ep1.html")],
+        title="まとめ作品",
+        author="著者名",
+    )
+    db_session.commit()
+
+    assert result.novel_id is not None
+    novel = db_session.get(NovelModel, result.novel_id)
+    assert novel.title == "まとめ作品"
+    assert novel.source_url.startswith("mhtmlwork:")
+    assert [s.title for s in result.successes] == ["第1話", "第2話"]
+
+    chapters = (
+        db_session.query(ChapterModel)
+        .filter_by(novel_id=novel.id)
+        .order_by(ChapterModel.id.asc())
+        .all()
+    )
+    assert [c.title for c in chapters] == ["第1話", "第2話"]
+
+
+# --- サービス: ローカル小説の完全削除 ---
+
+
+def test_delete_local_novel_cascades_and_spares_web_novels(db_session):
+    local = NovelModel(
+        id=1, title="ローカル小説", author="著者", description="", site="ローカル",
+        source_url="pdf:abc", last_posted_at=BASE_TIME,
+    )
+    web = NovelModel(
+        id=2, title="Web小説", author="著者", description="", site="ノクターン",
+        source_url="https://example.com/n2/", last_posted_at=BASE_TIME,
+    )
+    db_session.add_all(
+        [
+            local,
+            web,
+            ChapterModel(id=1, novel_id=1, title="第1話", source_url="pdf:abc#chapter-1", posted_at=BASE_TIME),
+            ChapterModel(id=2, novel_id=2, title="第1話", source_url="https://example.com/n2/1/", posted_at=BASE_TIME),
+            ParagraphModel(chapter_id=1, content="ローカル本文です。"),
+            ParagraphModel(chapter_id=2, content="Web本文です。"),
+            ChapterHistoryModel(
+                chapter_id=1, title="旧題", content="旧版本文です。", posted_at=BASE_TIME
+            ),
+            TagModel(id=1, name="タグ1"),
+            NovelTagModel(novel_id=1, tag_id=1),
+        ]
+    )
+    db_session.commit()
+    NovelFavoriteService(db_session).set_tags(1, ["あとで読む"])
+    db_session.commit()
+
+    service = NovelService(db_session)
+    assert service.delete_local_novel(1) is True
+    db_session.commit()
+
+    assert db_session.get(NovelModel, 1) is None
+    assert db_session.query(ChapterModel).filter_by(novel_id=1).count() == 0
+    assert (
+        db_session.query(ParagraphModel)
+        .join(ChapterModel, ParagraphModel.chapter_id == ChapterModel.id)
+        .filter(ChapterModel.novel_id == 1)
+        .count()
+        == 0
+    )
+    assert db_session.query(ChapterHistoryModel).count() == 0
+    assert db_session.query(NovelFavoriteModel).filter_by(novel_id=1).count() == 0
+    assert db_session.query(NovelTagModel).filter_by(novel_id=1).count() == 0
+
+    # Web小説は削除対象外でそのまま残る
+    assert service.delete_local_novel(2) is False
+    assert db_session.get(NovelModel, 2) is not None
+    # 存在しないIDもFalse
+    assert service.delete_local_novel(999) is False
+
+
+# --- 画面: 一括アップロードと削除 ---
+
+
+@contextmanager
+def _session_cm(session):
+    yield session
+
+
+def _use_synthetic_db(monkeypatch, db_session):
+    from db.db_session_manager import DBSessionManager
+
+    monkeypatch.setattr(
+        DBSessionManager, "session", staticmethod(lambda: _session_cm(db_session))
+    )
+    monkeypatch.setattr(
+        DBSessionManager,
+        "auto_commit_session",
+        staticmethod(lambda: _session_cm(db_session)),
+    )
+
+
+def test_pdf_bulk_upload_route_registers_one_work(monkeypatch, db_session):
+    _use_synthetic_db(monkeypatch, db_session)
+    from app import app
+
+    ep1 = _pdf_bytes("Episode one body text.", title="Episode 1")
+    ep2 = _pdf_bytes("Episode two body text.", title="Episode 2")
+    response = app.test_client().post(
+        "/pdf_upload",
+        data={
+            "pdf_file": [(io.BytesIO(ep2), "第2話.pdf"), (io.BytesIO(ep1), "第1話.pdf")],
+            "title": "まとめ作品",
+            "author": "",
+            "description": "",
+            "tags": "",
+            "pages_per_chapter": "10",
+            "layout": "horizontal",
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 200
+    assert "一括登録の結果".encode() in response.data
+    assert "まとめ作品".encode() in response.data
+    assert "成功 2件".encode() in response.data
+
+    novels = db_session.query(NovelModel).filter_by(site="ローカル").all()
+    assert len(novels) == 1
+    assert novels[0].title == "まとめ作品"
+
+
+def test_mhtml_bulk_upload_route_registers_one_work(monkeypatch, db_session):
+    _use_synthetic_db(monkeypatch, db_session)
+    from app import app
+
+    response = app.test_client().post(
+        "/mhtml_upload",
+        data={
+            "mhtml_file": [
+                (io.BytesIO(_html_bytes("第2話", "Episode two body.")), "ep2.html"),
+                (io.BytesIO(_html_bytes("第1話", "Episode one body.")), "ep1.html"),
+            ],
+            "title": "まとめHTML作品",
+            "author": "",
+            "description": "",
+            "tags": "",
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 200
+    assert "一括登録の結果".encode() in response.data
+    assert "まとめHTML作品".encode() in response.data
+
+    novels = db_session.query(NovelModel).filter_by(site="ローカル").all()
+    assert len(novels) == 1
+    assert novels[0].title == "まとめHTML作品"
+
+
+def test_novel_delete_route_only_deletes_local(monkeypatch, db_session):
+    db_session.add_all(
+        [
+            NovelModel(
+                id=1, title="ローカル小説", author="著者", description="", site="ローカル",
+                source_url="pdf:abc", last_posted_at=BASE_TIME,
+            ),
+            NovelModel(
+                id=2, title="Web小説", author="著者", description="", site="ノクターン",
+                source_url="https://example.com/n2/", last_posted_at=BASE_TIME,
+            ),
+        ]
+    )
+    db_session.commit()
+    _use_synthetic_db(monkeypatch, db_session)
+    from app import app
+
+    client = app.test_client()
+    headers = {"X-Requested-With": "XMLHttpRequest"}
+
+    deleted = client.post(
+        "/novel_delete", data={"novel_id": "1"}, headers=headers
+    )
+    assert deleted.get_json() == {"ok": True, "novel_id": 1, "deleted": True}
+    assert db_session.get(NovelModel, 1) is None
+
+    refused = client.post(
+        "/novel_delete", data={"novel_id": "2"}, headers=headers
+    )
+    assert refused.get_json()["deleted"] is False
+    assert db_session.get(NovelModel, 2) is not None

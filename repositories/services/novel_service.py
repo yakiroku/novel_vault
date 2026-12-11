@@ -83,6 +83,13 @@ class NovelService:
         """
         self.query.delete_novel(novel_id)
 
+    def delete_local_novel(self, novel_id: int) -> bool:
+        """
+        ローカル小説（PDF/MHTML登録分）を関連データごと完全に削除する。
+
+        対象外（存在しない/Web小説）の場合はFalseを返す。
+        """
+        return self.query.delete_local_novel(novel_id)
 
     def excluded_novels(self) -> list[NovelModel]:
         return self.query.excluded_novels()

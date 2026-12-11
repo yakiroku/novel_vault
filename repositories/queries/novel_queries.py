@@ -1,8 +1,12 @@
 from datetime import date, datetime
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
+from models.chapter_history_model import ChapterHistoryModel
+from models.chapter_model import ChapterModel
+from models.novel_favorite_model import NovelFavoriteModel
 from models.novel_model import NovelModel
 from models.novel_tag_model import NovelTagModel
+from models.paragraph_model import ParagraphModel
 from models.tag_model import TagModel
 from repositories.services.novel_tag_service import NovelTagService
 from repositories.services.tag_service import TagService
@@ -111,6 +115,43 @@ class NovelQueries:
         novel = self.session.get(NovelModel, novel_id)
         if novel:
             novel.deleted = True
+
+    def delete_local_novel(self, novel_id: int) -> bool:
+        """
+        ローカル小説（PDF/MHTML登録分）を関連データごと完全に削除する。
+
+        対象外（存在しない/Web小説）の場合は何もせずFalseを返す。
+        タグ定義（tags / novel_favorite_tags）自体は削除しない。
+        """
+        novel = self.session.get(NovelModel, novel_id)
+        if novel is None or novel.site != Site.LOCAL.value:
+            return False
+
+        chapter_ids = [
+            chapter_id
+            for (chapter_id,) in self.session.query(ChapterModel.id)
+            .filter(ChapterModel.novel_id == novel_id)
+            .all()
+        ]
+        if chapter_ids:
+            self.session.query(ChapterHistoryModel).filter(
+                ChapterHistoryModel.chapter_id.in_(chapter_ids)
+            ).delete(synchronize_session=False)
+            self.session.query(ParagraphModel).filter(
+                ParagraphModel.chapter_id.in_(chapter_ids)
+            ).delete(synchronize_session=False)
+        self.session.query(NovelFavoriteModel).filter(
+            NovelFavoriteModel.novel_id == novel_id
+        ).delete(synchronize_session=False)
+        self.session.query(ChapterModel).filter(
+            ChapterModel.novel_id == novel_id
+        ).delete(synchronize_session=False)
+        self.session.query(NovelTagModel).filter(
+            NovelTagModel.novel_id == novel_id
+        ).delete(synchronize_session=False)
+        self.session.delete(novel)
+        self.session.flush()
+        return True
 
     # タグ処理を共通化したメソッド
     def _sync_tags(self, novel: NovelModel, tags: list[str]):

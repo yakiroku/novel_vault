@@ -14,6 +14,7 @@ from shared.schemas.chapter import Chapter
 from shared.schemas.chapter_content import ChapterContent
 from shared.schemas.novel_metadata import NovelMetadata
 from shared.schemas.novel_summary import NovelSummary
+from util.natural_sort import natural_sort_key
 from util.pdf_text_extractor import PdfExtractResult, PdfTextExtractor
 
 
@@ -26,6 +27,31 @@ class PdfImportResult:
     first_chapter_id: int | None
     page_count: int
     total_chars: int
+
+
+@dataclass
+class PdfWorkFileSuccess:
+    filename: str
+    title: str
+    chapter_count: int
+    first_chapter_id: int | None
+    page_count: int
+    total_chars: int
+
+
+@dataclass
+class PdfWorkFileFailure:
+    filename: str
+    error: str
+
+
+@dataclass
+class PdfWorkImportResult:
+    novel_id: int | None
+    title: str
+    source_url: str
+    successes: list[PdfWorkFileSuccess]
+    failures: list[PdfWorkFileFailure]
 
 
 class PdfImportService:
@@ -52,14 +78,7 @@ class PdfImportService:
         pages_per_chapter: int = 10,
         is_vertical: bool = False,
     ) -> PdfImportResult:
-        if (
-            not isinstance(pages_per_chapter, int)
-            or isinstance(pages_per_chapter, bool)
-            or not (self.MIN_PAGES_PER_CHAPTER <= pages_per_chapter <= self.MAX_PAGES_PER_CHAPTER)
-        ):
-            raise ValueError(
-                f"1章あたりのページ数は{self.MIN_PAGES_PER_CHAPTER}〜{self.MAX_PAGES_PER_CHAPTER}で指定してください。"
-            )
+        self._validate_pages_per_chapter(pages_per_chapter)
 
         extracted = self.preview_pdf(pdf_bytes, is_vertical=is_vertical)
 
@@ -98,12 +117,9 @@ class PdfImportService:
         chapter_service = ChapterService(self.session)
         chapter_count = 0
         first_chapter_id: int | None = None
-        for start, end in self.plan_chapters(extracted.pages, pages_per_chapter):
-            content = self._join_pages(extracted.pages[start:end])
-            if not content:
-                continue
-
-            chapter_number = chapter_count + 1
+        for chapter_number, start, end, content in self._chapter_chunks(
+            extracted, pages_per_chapter
+        ):
             chapter_source_url = f"{novel_source_url}#chapter-{chapter_number}"
             chapter_service.upsert(
                 novel_id=novel.id,
@@ -128,6 +144,148 @@ class PdfImportService:
             page_count=extracted.page_count,
             total_chars=extracted.total_chars,
         )
+
+    def import_pdf_work(
+        self,
+        files: list[tuple[bytes, str]],
+        *,
+        title: str | None = None,
+        author: str | None = None,
+        description: str = "",
+        tags: str | list[str] | None = None,
+        pages_per_chapter: int = 10,
+        is_vertical: bool = False,
+    ) -> PdfWorkImportResult:
+        """
+        複数ファイルを同一作品として登録する（1ファイル＝1話相当）。
+
+        ファイルはファイル名の自然順に並べ替え、章はその順序で作る。
+        抽出に失敗したファイルは失敗一覧に入れて処理を続ける。
+        作品のタイトル・著者はフォーム指定を優先し、無ければ先頭ファイルから決める。
+        """
+        self._validate_pages_per_chapter(pages_per_chapter)
+
+        sorted_files = sorted(files, key=lambda item: natural_sort_key(item[1]))
+        extracted_items: list[tuple[str, bytes, PdfExtractResult]] = []
+        failures: list[PdfWorkFileFailure] = []
+        for pdf_bytes, filename in sorted_files:
+            try:
+                extracted = self.preview_pdf(pdf_bytes, is_vertical=is_vertical)
+            except ValueError as e:
+                failures.append(PdfWorkFileFailure(filename=filename, error=str(e)))
+                continue
+            extracted_items.append((filename, pdf_bytes, extracted))
+
+        if not extracted_items:
+            return PdfWorkImportResult(
+                novel_id=None,
+                title=(title or "").strip(),
+                source_url="",
+                successes=[],
+                failures=failures,
+            )
+
+        first_filename, _, first_extracted = extracted_items[0]
+        resolved_title = self.resolve_title(title, first_extracted.title, first_filename)
+        resolved_author = (author or "").strip() or first_extracted.author
+        tag_list = self._normalize_tags(tags)
+
+        # 作品の識別子はタイトル＋著者から作る（同一作品の再登録は更新になる）
+        novel_source_url = (
+            f"pdfwork:{hashlib.sha256(f'{resolved_title}\n{resolved_author}'.encode()).hexdigest()[:16]}"
+        )
+        now = datetime.now(LOCAL_TZ)
+
+        novel_service = NovelService(self.session)
+        novel_service.upsert_novel_list(
+            [
+                NovelSummary(
+                    title=resolved_title,
+                    source_url=novel_source_url,
+                    site=Site.LOCAL,
+                )
+            ]
+        )
+        novel = novel_service.update(
+            source_url=novel_source_url,
+            novel_metadata=NovelMetadata(
+                title=resolved_title,
+                author=resolved_author,
+                description=(description or "").strip(),
+                tags=tag_list,
+                last_posted_at=now,
+                completed=False,
+            ),
+        )
+        if novel is None:
+            raise ValueError("小説の登録に失敗しました。")
+
+        chapter_service = ChapterService(self.session)
+        successes: list[PdfWorkFileSuccess] = []
+        for filename, pdf_bytes, extracted in extracted_items:
+            file_title = extracted.title or Path(filename).stem
+            file_hash = hashlib.sha256(pdf_bytes).hexdigest()[:16]
+            chunks = self._chapter_chunks(extracted, pages_per_chapter)
+            first_chapter_id: int | None = None
+            for chunk_number, start, end, content in chunks:
+                chapter_title = (
+                    file_title
+                    if len(chunks) == 1
+                    else f"{file_title}（p.{start + 1}〜{end}）"
+                )
+                chapter_source_url = f"{novel_source_url}#file-{file_hash}-{chunk_number}"
+                chapter_service.upsert(
+                    novel_id=novel.id,
+                    chapter=Chapter(
+                        title=chapter_title,
+                        source_url=chapter_source_url,
+                        posted_at=now,
+                    ),
+                    chapter_content=ChapterContent(content=content),
+                )
+                if first_chapter_id is None:
+                    first = chapter_service.get_chapter_by_source_url(chapter_source_url)
+                    first_chapter_id = first.id if first is not None else None
+
+            successes.append(
+                PdfWorkFileSuccess(
+                    filename=filename,
+                    title=file_title,
+                    chapter_count=len(chunks),
+                    first_chapter_id=first_chapter_id,
+                    page_count=extracted.page_count,
+                    total_chars=extracted.total_chars,
+                )
+            )
+
+        return PdfWorkImportResult(
+            novel_id=novel.id,
+            title=resolved_title,
+            source_url=novel_source_url,
+            successes=successes,
+            failures=failures,
+        )
+
+    def _validate_pages_per_chapter(self, pages_per_chapter: int) -> None:
+        if (
+            not isinstance(pages_per_chapter, int)
+            or isinstance(pages_per_chapter, bool)
+            or not (self.MIN_PAGES_PER_CHAPTER <= pages_per_chapter <= self.MAX_PAGES_PER_CHAPTER)
+        ):
+            raise ValueError(
+                f"1章あたりのページ数は{self.MIN_PAGES_PER_CHAPTER}〜{self.MAX_PAGES_PER_CHAPTER}で指定してください。"
+            )
+
+    def _chapter_chunks(
+        self, extracted: PdfExtractResult, pages_per_chapter: int
+    ) -> list[tuple[int, int, int, str]]:
+        """本文のある章だけを、連番・開始・終了・本文の組で返す"""
+        chunks: list[tuple[int, int, int, str]] = []
+        for start, end in self.plan_chapters(extracted.pages, pages_per_chapter):
+            content = self._join_pages(extracted.pages[start:end])
+            if content:
+                chunks.append((len(chunks) + 1, start, end, content))
+        return chunks
 
     def preview_pdf(self, pdf_bytes: bytes, *, is_vertical: bool = False) -> PdfExtractResult:
         """登録前にテキスト抽出だけを行う（テキスト層が無いPDFはエラーにする）"""

@@ -15,6 +15,12 @@
             <span>小説：{{ novel_filter_title or ("ID: " ~ novel_id) }} で絞り込み中</span>
             <a href="/?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}" aria-label="小説の絞り込みを外す">×</a>
         </p>
+        {% if novel_is_local %}
+            <form class="delete-form" action="/novel_delete" method="post">
+                <input type="hidden" name="novel_id" value="{{ novel_id }}">
+                <button class="delete-button" type="submit">この小説を削除</button>
+            </form>
+        {% endif %}
     {% endif %}
 
     <h1 class="page-title">小説検索</h1>
@@ -347,6 +353,15 @@
                     button.textContent = data.favorited ? "★ お気に入り" : "☆ お気に入り";
                 } catch {
                     alert("お気に入りの更新に失敗しました。");
+                }
+            });
+        });
+
+        // ローカル小説の削除（確認してから通常送信する）
+        document.querySelectorAll(".delete-form").forEach((form) => {
+            form.addEventListener("submit", (event) => {
+                if (!confirm("この小説と本文・履歴を削除します。元に戻せません。よろしいですか？")) {
+                    event.preventDefault();
                 }
             });
         });

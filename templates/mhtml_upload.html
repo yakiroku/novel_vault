@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>MHTML登録</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <style>
         .field {
             margin-block-end: 1.5rem;
@@ -55,8 +56,9 @@
     </style>
 </head>
 <body>
-    <h1>MHTML / HTMLを読み込んで小説を登録</h1>
-    <p><a href="/">小説検索へ戻る</a></p>
+    {% set menu_page = "mhtml_upload" %}
+    {% include "_header.html" %}
+    <h1 class="page-title">MHTML / HTMLを読み込んで小説を登録</h1>
 
     {% if error %}
         <div class="alert" role="alert" tabindex="-1" id="form-error">
@@ -90,17 +92,42 @@
         </section>
     {% endif %}
 
-    <form action="/mhtml_upload" method="post" enctype="multipart/form-data">
+    {% if work_result %}
+        <section class="result" aria-labelledby="work-result-heading" data-result-row>
+            <h2 id="work-result-heading">一括登録の結果</h2>
+            {% if work_result.novel_id %}
+                <p>
+                    作品: <a href="/search?novel_id={{ work_result.novel_id }}">{{ work_result.title }}</a>
+                </p>
+                <form class="delete-form" action="/novel_delete" method="post" data-result-row>
+                    <input type="hidden" name="novel_id" value="{{ work_result.novel_id }}">
+                    <button class="delete-button" type="submit">この作品を削除</button>
+                </form>
+            {% endif %}
+            <p>成功 {{ work_result.successes|length }}件 ／ 失敗 {{ work_result.failures|length }}件</p>
+            <ul>
+                {% for success in work_result.successes %}
+                    <li>{{ success.filename }}: {{ success.title }}（{{ success.chapter_count }}章 / {{ success.total_chars }}文字）</li>
+                {% endfor %}
+                {% for failure in work_result.failures %}
+                    <li>{{ failure.filename }}: 失敗（{{ failure.error }}）</li>
+                {% endfor %}
+            </ul>
+        </section>
+    {% endif %}
+
+    <form id="mhtml-upload-form" action="/mhtml_upload" method="post" enctype="multipart/form-data">
         <div class="field">
             <label for="mhtml_file">MHTML / HTMLファイル <span aria-hidden="true">*</span></label>
-            <input type="file" id="mhtml_file" name="mhtml_file" accept=".mhtml,.mht,.html,.htm" required aria-describedby="mhtml_file-help">
-            <span class="hint" id="mhtml_file-help">上限50MB。ブラウザで保存したMHTML（.mhtml / .mht）と単体HTML（.html / .htm）に対応します。1ファイルが1小説・1章として登録されます。</span>
+            <input type="file" id="mhtml_file" name="mhtml_file" accept=".mhtml,.mht,.html,.htm" multiple required aria-describedby="mhtml_file-help">
+            <span class="hint" id="mhtml_file-help">上限50MB（合計）。ブラウザで保存したMHTML（.mhtml / .mht）と単体HTML（.html / .htm）に対応します。複数選択した場合はファイル名順に1作品の章として登録されます。</span>
         </div>
 
         <div class="field">
             <label for="title">タイトル</label>
             <input type="text" id="title" name="title" value="{{ form.title }}" aria-describedby="title-help">
-            <span class="hint" id="title-help">空欄の場合はページの見出し（h1）、なければ<title>から使われます。</span>
+            <button type="button" class="favorite-edit-button" id="detect-title-button">ファイル名からタイトルを入れる</button>
+            <span class="hint" id="title-help">空欄の場合はページの見出し（h1）、なければ&lt;title&gt;から使われます。複数ファイルの場合は作品名として使われます。</span>
         </div>
 
         <div class="field">
@@ -123,7 +150,7 @@
     </form>
 
     <script>
-        const form = document.querySelector('form');
+        const form = document.getElementById('mhtml-upload-form');
 
         // 送信後は二重送信を防ぐためボタンを無効化する（送信失敗時はページが再表示される）
         form.addEventListener('submit', () => {
@@ -145,6 +172,37 @@
         document.querySelectorAll('input, select, textarea').forEach(syncAriaInvalid);
         form.addEventListener('blur', (e) => syncAriaInvalid(e.target), true);
         form.addEventListener('input', (e) => syncAriaInvalid(e.target));
+
+        // ファイル名からタイトル候補を入力欄に入れる（そのまま編集できる）
+        document.getElementById("detect-title-button").addEventListener("click", () => {
+            const input = document.getElementById("mhtml_file");
+            const file = input?.files && input.files[0];
+            if (!file) {
+                alert("先にファイルを選択してください。");
+                return;
+            }
+            document.getElementById("title").value = file.name.replace(/\.(mhtml|mht|html|htm)$/i, "");
+        });
+
+        // 作品削除（結果レポートからは行ごと消し、通常フォームからは確認後に遷移する）
+        document.querySelectorAll(".delete-form").forEach((deleteForm) => {
+            deleteForm.addEventListener("submit", async (event) => {
+                if (!deleteForm.hasAttribute("data-result-row")) return;
+                event.preventDefault();
+                if (!confirm("この作品と本文・履歴を削除します。元に戻せません。よろしいですか？")) return;
+                try {
+                    const response = await fetch(deleteForm.action, {
+                        method: "POST",
+                        body: new FormData(deleteForm),
+                        headers: { "X-Requested-With": "XMLHttpRequest" },
+                    });
+                    if (!response.ok) throw new Error(`delete failed: ${response.status}`);
+                    deleteForm.closest("[data-result-row]")?.remove();
+                } catch {
+                    alert("削除に失敗しました。");
+                }
+            });
+        });
     </script>
 </body>
 </html>
