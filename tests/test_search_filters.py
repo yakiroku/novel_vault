@@ -3,7 +3,9 @@ from datetime import datetime
 
 from models.chapter_model import ChapterModel
 from models.novel_model import NovelModel
+from models.novel_tag_model import NovelTagModel
 from models.paragraph_model import ParagraphModel
+from models.tag_model import TagModel
 from repositories.services.novel_favorite_service import NovelFavoriteService
 from settings import LOCAL_TZ
 
@@ -100,3 +102,36 @@ def test_author_filter_partial_and_combined(monkeypatch, db_session):
     )
     assert "ローカル作品XYZ".encode() in combined.data
     assert "Web小説B".encode() not in combined.data
+
+
+def test_tag_filter_is_or(monkeypatch, db_session):
+    _seed(db_session)
+    db_session.add_all(
+        [
+            TagModel(id=1, name="タグA"),
+            TagModel(id=2, name="タグB"),
+            NovelTagModel(novel_id=1, tag_id=1),
+            NovelTagModel(novel_id=2, tag_id=2),
+        ]
+    )
+    db_session.commit()
+    response = _search(monkeypatch, db_session, q="銀の鍵", tags="タグA,タグB")
+    assert "Web小説A".encode() in response.data
+    assert "Web小説B".encode() in response.data
+    assert "ローカル作品XYZ".encode() not in response.data
+
+
+def test_popular_tag_chip_is_input_only_button(monkeypatch, db_session):
+    _seed(db_session)
+    db_session.add_all(
+        [
+            TagModel(id=1, name="タグA"),
+            NovelTagModel(novel_id=1, tag_id=1),
+        ]
+    )
+    db_session.commit()
+    response = _search(monkeypatch, db_session, q="銀の鍵")
+    # よく使うタグはリンクではなく入力欄へ追加するボタンで、キーワードチップも同様
+    assert b"popular-tag-chip" in response.data
+    assert 'data-tag="タグA"'.encode() in response.data
+    assert b"appendKeywordToInput" in response.data
