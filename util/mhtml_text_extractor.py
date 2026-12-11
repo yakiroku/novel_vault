@@ -4,6 +4,7 @@ from email import policy
 from email.parser import BytesParser
 
 from bs4 import BeautifulSoup
+from bs4.element import Comment, NavigableString, Tag
 
 
 @dataclass
@@ -111,15 +112,75 @@ class MhtmlTextExtractor:
             return parts[0], ""
         return (parts[0] if parts else ""), ""
 
-    @staticmethod
-    def _html_to_text(root) -> str:
-        lines: list[str] = []
-        for raw_line in root.get_text("\n", strip=True).splitlines():
-            # 行頭の全角スペース（段落字下げ）は除く
-            line = raw_line.strip().lstrip("　").rstrip()
-            if line:
-                lines.append(line)
+    # 段落や見出しなど、区切りとして扱うブロック要素
+    _BLOCK_TAGS = {
+        "address",
+        "article",
+        "aside",
+        "blockquote",
+        "details",
+        "div",
+        "dl",
+        "dd",
+        "dt",
+        "fieldset",
+        "figcaption",
+        "figure",
+        "footer",
+        "form",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "header",
+        "hr",
+        "li",
+        "main",
+        "nav",
+        "ol",
+        "p",
+        "pre",
+        "section",
+        "table",
+        "ul",
+    }
 
-        text = "\n".join(lines)
-        text = re.sub(r"\n{3,}", "\n\n", text)
-        return text.strip()
+    @classmethod
+    def _collect_block_text(cls, node) -> str:
+        """
+        インライン要素はそのまま連結し、ブロック要素だけを段落境界として集める。
+
+        get_textに区切りを入れると、強調やspanで分かれた文字列断片ごとに
+        改行が入ってしまうため（例: 「フー」「……」「ッ」が別行になる）、
+        インライン要素の中身は区切りなしでつなげる。
+        """
+        parts: list[str] = []
+        for child in node.children:
+            if isinstance(child, Comment):
+                continue
+            if isinstance(child, NavigableString):
+                parts.append(str(child))
+            elif isinstance(child, Tag):
+                if child.name == "br":
+                    parts.append("\n")
+                elif child.name in cls._BLOCK_TAGS:
+                    inner = cls._collect_block_text(child).strip()
+                    if inner:
+                        parts.append(f"\n\n{inner}\n\n")
+                else:
+                    parts.append(cls._collect_block_text(child))
+        return "".join(parts)
+
+    @classmethod
+    def _html_to_text(cls, root) -> str:
+        raw = cls._collect_block_text(root)
+        paragraphs: list[str] = []
+        for chunk in re.split(r"\n\s*\n", raw):
+            # 段落内の改行や空白の並びは空白1つに寄せ、行頭字下げも取り除く
+            paragraph = re.sub(r"\s+", " ", chunk).strip()
+            if paragraph:
+                paragraphs.append(paragraph)
+
+        return "\n\n".join(paragraphs)
