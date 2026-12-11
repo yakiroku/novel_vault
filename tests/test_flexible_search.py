@@ -1,6 +1,8 @@
 from contextlib import contextmanager
 from datetime import datetime
 
+import pytest
+
 from models.chapter_model import ChapterModel
 from models.novel_model import NovelModel
 from models.paragraph_model import ParagraphModel
@@ -111,6 +113,43 @@ def test_search_matches_kana_variant(monkeypatch, db_session):
 
     assert response.status_code == 200
     assert "合成小説A".encode() in response.data
+
+
+def test_advanced_conditions_collapsed_by_default(monkeypatch, db_session):
+    _seed(db_session)
+    _use_synthetic_db(monkeypatch, db_session)
+    from app import app
+
+    response = app.test_client().get("/search", query_string={"q": "銀の鍵"})
+
+    assert response.status_code == 200
+    # 詳細条件・よく使う検索は初期状態では折りたたまれている
+    assert b'<details class="advanced-search" id="advanced-search"' in response.data
+    assert b'id="advanced-search" open' not in response.data
+    assert b'<details class="saved-search-details" id="saved-search-details">' in response.data
+    # よく使う検索は詳細条件より下に置かれる
+    assert response.data.index(b'id="advanced-search"') < response.data.index(
+        b'id="saved-search-details"'
+    )
+
+
+@pytest.mark.parametrize(
+    "query_string",
+    [
+        {"q": "銀の鍵", "targets": "author"},
+        {"q": "銀の鍵", "tags": "何かのタグ"},
+    ],
+)
+def test_advanced_conditions_open_when_active(monkeypatch, db_session, query_string):
+    _seed(db_session)
+    _use_synthetic_db(monkeypatch, db_session)
+    from app import app
+
+    response = app.test_client().get("/search", query_string=query_string)
+
+    assert response.status_code == 200
+    # 検索対象やタグが指定されているときは詳細条件が開いた状態で表示される
+    assert b'<details class="advanced-search" id="advanced-search" open>' in response.data
 
 
 def test_favorites_search_and_mode(monkeypatch, db_session):

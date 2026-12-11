@@ -58,19 +58,9 @@
         </div>
         <span class="hint" id="q-help">空白で区切った複数の語を検索できます（ひらがな・カタカナの表記ゆれにも対応します）。チェックした検索対象から検索します。</span>
 
-        <div class="saved-searches" id="saved-searches">
-            <span class="targets-label" id="saved-searches-label">よく使う検索</span>
-            <ul class="chips" id="saved-search-list" aria-labelledby="saved-searches-label"></ul>
-            <p class="hint" id="saved-search-empty">キーワードやタグを入力して「現在の検索を保存」を押すと、ワンクリックで再検索できるようここに残ります。ふだん使うキーワードは自動で「よく使うキーワード」に並びます。</p>
-            <button type="button" class="save-search-button" id="save-current-search">現在の検索を保存</button>
-        </div>
-        <div class="frequent-keywords" id="frequent-keywords" hidden>
-            <span class="targets-label" id="frequent-keywords-label">よく使うキーワード</span>
-            <ul class="chips" id="frequent-keyword-list" aria-labelledby="frequent-keywords-label"></ul>
-        </div>
-
-        <fieldset>
-            <legend>詳細条件</legend>
+        {% set advanced_open = tag_filter_list or selected_targets != ["body"] %}
+        <details class="advanced-search" id="advanced-search" {% if advanced_open %}open{% endif %}>
+            <summary>詳細条件（検索対象・タグ）</summary>
             <div class="targets">
                 <span class="targets-label" id="targets-label">検索対象</span>
                 <div role="group" aria-labelledby="targets-label">
@@ -104,7 +94,21 @@
                 </ul>
             </div>
             {% endif %}
-        </fieldset>
+        </details>
+
+        <details class="saved-search-details" id="saved-search-details">
+            <summary id="saved-search-summary">よく使う検索</summary>
+            <div class="saved-searches" id="saved-searches">
+                <span class="targets-label visually-hidden" id="saved-searches-label">よく使う検索</span>
+                <ul class="chips" id="saved-search-list" aria-labelledby="saved-searches-label"></ul>
+                <p class="hint" id="saved-search-empty">キーワードやタグを入力して「現在の検索を保存」を押すと、ワンクリックで再検索できるようここに残ります。ふだん使うキーワードは自動で「よく使うキーワード」に並びます。</p>
+                <button type="button" class="save-search-button" id="save-current-search">現在の検索を保存</button>
+            </div>
+            <div class="frequent-keywords" id="frequent-keywords" hidden>
+                <span class="targets-label" id="frequent-keywords-label">よく使うキーワード</span>
+                <ul class="chips" id="frequent-keyword-list" aria-labelledby="frequent-keywords-label"></ul>
+            </div>
+        </details>
     </form>
     </search>
 
@@ -245,6 +249,12 @@
             const saved = loadSavedSearches();
             listElement.replaceChildren();
             document.getElementById("saved-search-empty").hidden = saved.length > 0;
+            const summary = document.getElementById("saved-search-summary");
+            if (summary) {
+                summary.textContent = saved.length
+                    ? `よく使う検索（${saved.length}件）`
+                    : "よく使う検索";
+            }
             saved.forEach((preset, index) => {
                 const item = document.createElement("li");
                 item.className = "chip-item";
