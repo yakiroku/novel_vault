@@ -232,7 +232,7 @@
     <dialog id="favorite-add-dialog" aria-labelledby="favorite-add-dialog-title">
         <h2 id="favorite-add-dialog-title">お気に入りに追加</h2>
         <p id="favorite-add-novel-title"></p>
-        <p class="hint">選んだタグが既定のタグに加えて付きます。何も選ばなくても登録できます。</p>
+        <p class="hint">チップを押すと選択・解除されます。選んだタグが既定のタグに加えて付きます。何も選ばなくても登録できます。</p>
         <div class="favorite-tag-picker">
             <span class="targets-label" id="favorite-add-keyword-label">入力中のキーワード</span>
             <ul class="chips" id="favorite-add-keyword-list" aria-labelledby="favorite-add-keyword-label"></ul>
@@ -249,6 +249,7 @@
             <label for="favorite-add-new-tag">新しいタグ</label>
             <input type="text" id="favorite-add-new-tag" placeholder="カンマ区切りで複数指定できます">
         </div>
+        <p class="hint" id="favorite-add-selected">選択中のタグ: なし</p>
         <div class="dialog-actions">
             <button type="button" class="dialog-button dialog-confirm" id="favorite-add-confirm">追加する</button>
             <button type="button" class="dialog-button" id="favorite-add-cancel">キャンセル</button>
@@ -428,12 +429,38 @@
             chip.dataset.tag = tag;
             chip.setAttribute("aria-pressed", String(pressed));
             chip.textContent = label;
-            chip.addEventListener("click", () => {
-                chip.setAttribute("aria-pressed", chip.getAttribute("aria-pressed") !== "true" ? "true" : "false");
-            });
             item.append(chip);
             return item;
         };
+        const updateSelectedFavoriteTags = () => {
+            const selected = [
+                ...favoriteAddDialog.querySelectorAll(".fav-tag-pick[aria-pressed='true']"),
+            ].map((chip) => chip.dataset.tag);
+            const newTagInput = document.getElementById("favorite-add-new-tag");
+            for (const tag of (newTagInput?.value || "")
+                .split(/[,、\s]+/)
+                .map((value) => value.trim())
+                .filter(Boolean)) {
+                if (!selected.includes(tag)) selected.push(tag);
+            }
+            const preview = document.getElementById("favorite-add-selected");
+            if (preview) {
+                preview.textContent = selected.length
+                    ? `選択中のタグ: ${selected.join(", ")}`
+                    : "選択中のタグ: なし";
+            }
+        };
+        // サーバー描画のチップも含め、ダイアログ内のチップはすべて委譲で切り替える
+        favoriteAddDialog.addEventListener("click", (event) => {
+            const chip = event.target.closest(".fav-tag-pick");
+            if (!chip) return;
+            chip.setAttribute(
+                "aria-pressed",
+                chip.getAttribute("aria-pressed") === "true" ? "false" : "true"
+            );
+            updateSelectedFavoriteTags();
+        });
+        document.getElementById("favorite-add-new-tag")?.addEventListener("input", updateSelectedFavoriteTags);
         const submitFavoriteToggle = async (form, tags) => {
             try {
                 const formData = new FormData(form);
@@ -495,6 +522,7 @@
                 item.textContent = "よく使うキーワードはありません";
                 favoriteAddFrequentList.append(item);
             }
+            updateSelectedFavoriteTags();
             favoriteAddDialog.showModal();
         };
         document.getElementById("favorite-add-confirm")?.addEventListener("click", async () => {
