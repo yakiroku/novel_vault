@@ -197,11 +197,18 @@ class PixivScraper(NovelScraperInterface):
         return chapters
 
     def fetch_chapter_content(self, chapter_url: str) -> ChapterContent:
+        from pixivpy3 import PixivError
+
         match = _NOVEL_URL_RE.search(chapter_url)
         if match is None:
-            return ChapterContent(content="")
+            raise PixivError(f"小説IDを特定できませんでした: {chapter_url}")
         response = self._call(self._get_api().novel_text, match.group(1))
         if response is None:
-            return ChapterContent(content="")
+            raise PixivError(f"本文を取得できませんでした（作品が見つかりません）: {chapter_url}")
         text = response.get("novel_text") or response.get("text") or ""
-        return ChapterContent(content=_MARKER_RE.sub("", text).strip())
+        content = _MARKER_RE.sub("", text).strip()
+        if not content:
+            # 空の本文を保存すると「取得済み」として固定されてしまうため失敗として扱い、
+            # 呼び出し側で隔離して次回再試行に回す
+            raise PixivError(f"本文が空でした: {chapter_url}")
+        return ChapterContent(content=content)

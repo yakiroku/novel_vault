@@ -136,6 +136,18 @@ def test_series_novel_metadata_and_chapter_order():
     assert [c.title for c in chapters] == ["第1話", "第2話"]
 
 
+def test_empty_chapter_content_raises():
+    from pixivpy3 import PixivError
+
+    api = FakePixivAPI()
+    api.novel_text = lambda novel_id: {"novel_text": "[pixivimage:12345]", "text": ""}
+    scraper = PixivScraper(
+        _novel("https://www.pixiv.net/novel/show.php?id=111"), api=api
+    )
+    with pytest.raises(PixivError):
+        scraper.fetch_chapter_content("https://www.pixiv.net/novel/show.php?id=111")
+
+
 def test_missing_novel_returns_none():
     api = FakePixivAPI()
     scraper = PixivScraper(
