@@ -96,6 +96,14 @@ def test_search_targets_page_and_actions(monkeypatch, db_session):
 
     response = client.get("/search_targets")
     assert response.status_code == 200
+    # タブUI（収集タグが初期選択で、他パネルは隠れている）
+    assert b'role="tablist"' in response.data
+    assert b'id="tab-search_tags"' in response.data
+    assert b'aria-selected="true"' in response.data
+    assert (
+        b'id="panel-search_authors" aria-labelledby="tab-search_authors" hidden'
+        in response.data
+    )
     assert "収集タグ（1件）".encode() in response.data
     assert "収集著者（1件）".encode() in response.data
     assert "画面タグ".encode() in response.data

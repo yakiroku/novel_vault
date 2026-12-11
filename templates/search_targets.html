@@ -25,7 +25,14 @@
         </form>
     </search>
 
+    <div class="search-target-tabs" role="tablist" aria-label="収集対象の種類">
+        <button type="button" role="tab" id="tab-search_tags" data-panel="panel-search_tags" aria-selected="true">収集タグ</button>
+        <button type="button" role="tab" id="tab-search_authors" data-panel="panel-search_authors" aria-selected="false" tabindex="-1">収集著者</button>
+        <button type="button" role="tab" id="tab-pixiv_authors" data-panel="panel-pixiv_authors" aria-selected="false" tabindex="-1">pixiv収集著者</button>
+    </div>
+
     {% macro target_section(title, description, items, kind, input_id, add_label) %}
+    <div role="tabpanel" id="panel-{{ kind }}" aria-labelledby="tab-{{ kind }}"{% if kind != "search_tags" %} hidden{% endif %}>
     <section class="search-targets-admin">
         <h2>{{ title }}（{{ items | length }}件）</h2>
         <p class="meta">{{ description }}</p>
@@ -62,6 +69,7 @@
             <button class="favorite-edit-button" type="submit">追加</button>
         </form>
     </section>
+    </div>
     {% endmacro %}
 
     {{ target_section(
@@ -76,6 +84,7 @@
         search_authors, "search_authors", "new-search-author", "収集著者を追加",
     ) }}
 
+    <div role="tabpanel" id="panel-pixiv_authors" aria-labelledby="tab-pixiv_authors" hidden>
     <section class="search-targets-admin">
         <h2>pixiv収集著者（{{ pixiv_authors | length }}件）</h2>
         <p class="meta">pixivユーザーIDで登録した著者の小説を集めます。IDはpixivプロフィールのURL（users/ の後ろの数字）です。一時停止中の著者は検索対象から外れます。</p>
@@ -114,8 +123,36 @@
             <button class="favorite-edit-button" type="submit">追加</button>
         </form>
     </section>
+    </div>
 
     <script>
+        // 収集タグ／収集著者／pixiv収集著者のタブ切り替え（選択するとフォーカスも追従）
+        const tabs = [...document.querySelectorAll('[role="tab"]')];
+        const selectTab = (selectedTab, focus = false) => {
+            tabs.forEach((tab) => {
+                const selected = tab === selectedTab;
+                tab.setAttribute("aria-selected", String(selected));
+                tab.tabIndex = selected ? 0 : -1;
+                const panel = document.getElementById(tab.dataset.panel);
+                if (panel) panel.hidden = !selected;
+            });
+            if (focus) selectedTab.focus();
+        };
+        tabs.forEach((tab, index) => {
+            tab.addEventListener("click", () => selectTab(tab));
+            tab.addEventListener("keydown", (event) => {
+                let nextIndex = null;
+                if (event.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
+                else if (event.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
+                else if (event.key === "Home") nextIndex = 0;
+                else if (event.key === "End") nextIndex = tabs.length - 1;
+                if (nextIndex !== null) {
+                    event.preventDefault();
+                    selectTab(tabs[nextIndex], true);
+                }
+            });
+        });
+
         // 収集対象の削除前に確認する
         document.querySelectorAll(".search-target-delete-form").forEach((form) => {
             form.addEventListener("submit", (event) => {
