@@ -777,6 +777,41 @@ mark {
     cursor: pointer;
 }
 
+/* 収集対象画面のタブ（収集タグ／収集著者／pixiv収集著者） */
+.search-target-tabs {
+    display: flex;
+    gap: 0.25rem;
+    overflow-x: auto;
+    border-block-end: 1px solid var(--border-light);
+    margin-block-end: 1.5rem;
+}
+
+.search-target-tabs [role="tab"] {
+    position: relative;
+    flex: none;
+    font: inherit;
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: var(--text);
+    background: none;
+    border: none;
+    padding: 0.625rem 0.9rem;
+    min-block-size: 44px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.search-target-tabs [aria-selected="true"] {
+    color: var(--accent);
+}
+
+.search-target-tabs [aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 -1px;
+    border-block-end: 3px solid var(--accent);
+}
+
 .excluded-tags-admin,
 .search-targets-admin {
     background: var(--surface);

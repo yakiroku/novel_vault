@@ -22,6 +22,7 @@ from repositories.services.excluded_tag_service import ExcludedTagService
 from repositories.services.novel_favorite_service import NovelFavoriteService
 from repositories.services.novel_service import NovelService
 from repositories.services.search_author_service import SearchAuthorService
+from repositories.services.pixiv_author_service import PixivAuthorService
 from repositories.services.search_tag_service import SearchTagService
 from repositories.services.mhtml_import_service import (
     MhtmlImportService,
@@ -1149,16 +1150,18 @@ def delete_excluded_tag():
 
 @app.route("/search_targets")
 def search_targets():
-    """収集対象（検索タグ・検索著者）の管理画面"""
+    """収集対象（検索タグ・検索著者・pixiv著者）の管理画面"""
     keyword = request.values.get("q", "").strip()
     with DBSessionManager.session() as session:
         tags = SearchTagService(session).get_all(keyword)
         authors = SearchAuthorService(session).get_all(keyword)
+        pixiv_authors = PixivAuthorService(session).get_all(keyword)
     return render_template(
         "search_targets.html",
         keyword=keyword,
         search_tags=tags,
         search_authors=authors,
+        pixiv_authors=pixiv_authors,
     )
 
 
@@ -1225,6 +1228,32 @@ def toggle_search_author():
 def delete_search_author():
     with DBSessionManager.auto_commit_session() as session:
         return _delete_search_target(SearchAuthorService(session))
+
+
+@app.route("/pixiv_authors/create", methods=["POST"])
+def create_pixiv_author():
+    try:
+        user_id = int(request.form.get("user_id", ""))
+    except ValueError:
+        return redirect(request.referrer or "/search_targets")
+    if user_id <= 0:
+        return redirect(request.referrer or "/search_targets")
+    name = request.form.get("name", "").strip()
+    with DBSessionManager.auto_commit_session() as session:
+        PixivAuthorService(session).add(user_id, name)
+    return redirect(request.referrer or "/search_targets")
+
+
+@app.route("/pixiv_authors/toggle", methods=["POST"])
+def toggle_pixiv_author():
+    with DBSessionManager.auto_commit_session() as session:
+        return _toggle_search_target(PixivAuthorService(session))
+
+
+@app.route("/pixiv_authors/delete", methods=["POST"])
+def delete_pixiv_author():
+    with DBSessionManager.auto_commit_session() as session:
+        return _delete_search_target(PixivAuthorService(session))
 
 
 # PDFプレビュー用の一時保存（アップロードされたPDFを登録確定まで保持する）
