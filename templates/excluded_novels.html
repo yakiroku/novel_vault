@@ -35,7 +35,7 @@
                         <span class="tag">{{ tag.name }}</span>
                         <form class="excluded-tag-delete-form" action="/excluded_tags/delete" method="post">
                             <input type="hidden" name="tag_id" value="{{ tag.id }}">
-                            <button class="favorite-edit-button" type="submit" aria-label="{{ tag.name }}を削除">削除</button>
+                            <button class="chip-delete" type="submit" aria-label="{{ tag.name }}を削除">×</button>
                         </form>
                     </li>
                 {% endfor %}
