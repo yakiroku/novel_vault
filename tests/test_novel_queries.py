@@ -12,11 +12,11 @@ from shared.schemas.novel_summary import NovelSummary
 FIXED_TODAY = date(2026, 12, 11)
 
 
-def _novel(id_, days_ago=None, *, today=FIXED_TODAY, epoch=False, site="ノクターン", **kw):
+def _novel(id_, days_ago: int | None = None, *, today=FIXED_TODAY, epoch=False, site="ノクターン", **kw):
     if epoch:
         posted_at = datetime(1970, 1, 1, tzinfo=LOCAL_TZ)
     else:
-        base = datetime.combine(today - timedelta(days=days_ago), datetime.min.time()).replace(hour=12)
+        base = datetime.combine(today - timedelta(days=days_ago or 0), datetime.min.time()).replace(hour=12)
         posted_at = LOCAL_TZ.localize(base)
     return NovelModel(
         id=id_,

@@ -57,3 +57,45 @@ jobs:
 
       - name: Run tests
         run: python -m pytest -q
+
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      # import時に参照されるが、接続は行わないためダミー値でよい
+      TIDB_DB_USER: ci-user
+      TIDB_DB_PASS: ci-password
+      TIDB_DB_HOST: ci.invalid
+      TIDB_DB_PORT: "4000"
+      TIDB_DB_NAME: ci_db
+      TIDB_DB_CA: /etc/ssl/cert.pem
+      NOCTURNE_DAILY_RANKED_URL: https://example.com/rank/daily
+      NOCTURNE_WEEKLY_RANKED_URL: https://example.com/rank/weekly
+      NOCTURNE_MONTHLY_RANKED_URL: https://example.com/rank/monthly
+      NOCTURNE_QUARTERLY_RANKED_URL: https://example.com/rank/quarterly
+      NOCTURNE_YEARLY_RANKED_URL: https://example.com/rank/yearly
+      NOCTURNE_TAG_SEARCH_URL: "https://example.com/search?word="
+      NOCTURNE_NOVEL_VIEW_URL: https://example.com/infotop/
+      KAKUYOMU_TAG_SEARCH_URL: "https://example.com/kakuyomu/search?q=dummy"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install -U pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      # 型エラーがあるとジョブが失敗し、CIが通らない（continue-on-errorは付けない）
+      - name: Type check (pyright)
+        run: pyright

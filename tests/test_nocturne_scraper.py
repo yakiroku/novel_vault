@@ -102,6 +102,7 @@ def test_metadata_fetches_infotop_when_changed(monkeypatch, infotop_env, type_te
     metadata = NocturneScraper(novel).fetch_novel_metadata()
 
     assert calls == [TOP_URL, INFOTOP_URL]
+    assert metadata is not None
     assert metadata.completed is expected_completed
 
 

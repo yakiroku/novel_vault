@@ -1,1 +1,2 @@
 pytest>=8
+pyright>=1.1

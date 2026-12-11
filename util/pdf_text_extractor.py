@@ -1,5 +1,6 @@
 import re
 from dataclasses import dataclass
+from typing import cast
 
 import pymupdf
 
@@ -44,7 +45,7 @@ class PdfTextExtractor:
 
             metadata = doc.metadata or {}
             pages = [
-                self._extract_vertical(page) if is_vertical else page.get_text()
+                self._extract_vertical(page) if is_vertical else cast(str, page.get_text())
                 for page in doc
             ]
             pages = [self._normalize(page) for page in pages]

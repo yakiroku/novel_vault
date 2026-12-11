@@ -61,10 +61,12 @@ class KakuyomuScraper(NovelScraperInterface):
         scripts = soup.find_all("script")
 
         # "tagLabels"を含む<script>タグを検索
+        tags: list = []
         for script in scripts:
-            if script.string:  # <script>タグの中身が空でない場合
+            script_text = script.get_text()
+            if script_text:  # <script>タグの中身が空でない場合
                 # 正規表現で"tagLabels"の内容を探す
-                match = re.search(r'"tagLabels":\s*\[(.*?)\]', script.string)
+                match = re.search(r'"tagLabels":\s*\[(.*?)\]', script_text)
                 if match:
                     # "tagLabels"の値を取り出して、カンマ区切りでリストにする
                     tags = json.loads("[" + match.group(1) + "]")
@@ -93,13 +95,12 @@ class KakuyomuScraper(NovelScraperInterface):
             last_posted_at_datetime = datetime(1970, 1, 1, 0, 0, 0, tzinfo=LOCAL_TZ)
 
         # 執筆状況を抽出
+        status = "完結状態なし"
         status_tag = soup.find("dt", text="執筆状況")
         if status_tag:
             tag = status_tag.find_next_sibling("dd")
             if tag is not None:
                 status = tag.get_text(strip=True)
-        else:
-            status = "完結状態なし"
 
         # 完結済かどうかの判定
         completed = (status == "完結済")
@@ -134,9 +135,10 @@ class KakuyomuScraper(NovelScraperInterface):
         # <script>タグ内からEpisode情報を抽出
         scripts = soup.find_all("script")
         for script in scripts:
-            if script.string:
+            script_text = script.get_text()
+            if script_text:
                 # 正規表現で"Episode"のデータを取得
-                matches = re.findall(r'"Episode:(\d+)":\{.*?"id":"(\d+)".*?"title":"(.*?)".*?"publishedAt":"(.*?)".*?\}', script.string)
+                matches = re.findall(r'"Episode:(\d+)":\{.*?"id":"(\d+)".*?"title":"(.*?)".*?"publishedAt":"(.*?)".*?\}', script_text)
                 for match in matches:
                     _, episode_id, episode_title, published_at = match
                     try:

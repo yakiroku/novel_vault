@@ -57,6 +57,7 @@ class PixivScraper(NovelScraperInterface):
         description = description_element.text.strip() if description_element else "説明なし"
 
         # 最終更新日時を取得
+        last_posted_at = "更新日時不明"
         last_posted_at_element = soup.find("meta", {"name": "WWWC"})
         if isinstance(last_posted_at_element, Tag):
             last_posted_at = (
@@ -77,6 +78,7 @@ class PixivScraper(NovelScraperInterface):
             description=description,
             tags=[],
             last_posted_at=last_posted_at_datetime,
+            completed=False,
         )
 
     def fetch_chapter_list(self, novel_metadata: NovelMetadata) -> list[Chapter]:

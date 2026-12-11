@@ -46,7 +46,7 @@ class NovelFavoriteQueries:
         return [(name, count) for name, count in rows]
 
     def list_all_tag_names(self) -> list[str]:
-        return (
+        return list(
             self.session.execute(
                 select(NovelFavoriteTagModel.name).order_by(NovelFavoriteTagModel.name.asc())
             )
