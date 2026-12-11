@@ -3,7 +3,9 @@ import time
 from datetime import datetime
 from typing import Any
 
+from db.db_session_manager import DBSessionManager
 from models.novel_model import NovelModel
+from repositories.services.app_setting_service import AppSettingService
 from scrapes.scraper_interface import NovelScraperInterface
 from settings import LOCAL_TZ
 from shared.schemas.chapter import Chapter
@@ -52,6 +54,36 @@ class PixivScraper(NovelScraperInterface):
         self.novel = novel
         self._api_override = api
         self._episodes: list[dict] | None = None
+        self._settings: dict[str, str] | None = None
+
+    def _load_settings(self) -> dict[str, str]:
+        if self._settings is None:
+            if self._api_override is not None:
+                # テスト時はDBを参照せず既定値を使う
+                self._settings = dict(AppSettingService.DEFAULTS)
+            else:
+                with DBSessionManager.session() as session:
+                    self._settings = AppSettingService(session).get_all()
+        return self._settings
+
+    def _api_interval_seconds(self) -> float:
+        try:
+            return float(self._load_settings().get("pixiv_api_interval_seconds", "1.0"))
+        except ValueError:
+            return 1.0
+
+    def _allowed_x_restricts(self) -> set[int]:
+        allowed: set[int] = set()
+        for part in self._load_settings().get("pixiv_allowed_x_restricts", "1").split(","):
+            part = part.strip()
+            if part.isdigit() and int(part) in (0, 1, 2):
+                allowed.add(int(part))
+        return allowed or {1}
+
+    def _foreign_filter_enabled(self) -> bool:
+        return self._load_settings().get(
+            "pixiv_foreign_language_filter_enabled", "true"
+        ).strip().casefold() in ("true", "1", "yes", "on")
 
     def _get_api(self) -> Any:
         if self._api_override is not None:
@@ -76,7 +108,7 @@ class PixivScraper(NovelScraperInterface):
         response = func(*args)
         if self._api_override is None:
             # 実APIへの連続アクセスを抑える（テスト用の差し替えAPIでは間隔を空けない）
-            time.sleep(1.0)
+            time.sleep(self._api_interval_seconds())
         message = _error_message(response)
         if message is not None and (
             "rate limit" in message.lower() or "too many" in message.lower()
@@ -136,7 +168,7 @@ class PixivScraper(NovelScraperInterface):
                 "tags": [t.get("name") for t in novel.get("tags") or [] if t.get("name")],
                 "last_posted_at": _parse_datetime(novel.get("create_date")),
                 "completed": False,
-                "x_restrict": novel.get("x_restrict"),
+                "x_restricts": [novel.get("x_restrict")],
             }
 
         return None
@@ -164,19 +196,20 @@ class PixivScraper(NovelScraperInterface):
             "tags": tags,
             "last_posted_at": last_posted_at,
             "completed": bool(series_detail.get("is_concluded")),
-            # シリーズに区分1の話が1話でもあれば区分1作品として扱う
-            "x_restrict": 1 if any(ep.get("x_restrict") == 1 for ep in episodes) else 0,
+            "x_restricts": [ep.get("x_restrict") for ep in episodes],
         }
 
     def fetch_novel_metadata(self) -> NovelMetadata | None:
         work = self._load_work()
         if work is None:
             return None
-        if has_foreign_language_tag(work["tags"]):
+        if self._foreign_filter_enabled() and has_foreign_language_tag(work["tags"]):
             # 外国語版の作品は収集対象にしない（削除扱いになる）
             return None
-        if work.get("x_restrict") != 1:
-            # 年齢制限は区分1のみを集める（全年齢・区分2は除く）
+        if not any(
+            restrict in self._allowed_x_restricts()
+            for restrict in work.get("x_restricts", [])
+        ):
             return None
         return NovelMetadata(
             title=work["title"],
@@ -197,7 +230,7 @@ class PixivScraper(NovelScraperInterface):
                 posted_at=_parse_datetime(episode.get("create_date")),
             )
             for episode in self._episodes or []
-            if episode.get("x_restrict") == 1
+            if episode.get("x_restrict") in self._allowed_x_restricts()
         ]
         chapters.sort(key=lambda c: c.posted_at)
         if not chapters:

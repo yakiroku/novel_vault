@@ -4,6 +4,7 @@ import urllib.parse
 from typing import Any
 
 from db.db_session_manager import DBSessionManager
+from repositories.services.app_setting_service import AppSettingService
 from repositories.services.search_tag_service import SearchTagService
 from search.novel_search_interface import NovelSearchInterface
 from shared.enums.site import Site
@@ -16,9 +17,6 @@ logger = logging.getLogger(__name__)
 
 class PixivTagSearch(NovelSearchInterface):
     """pixivの小説を、収集タグ（有効なもの）で検索して一覧を取得する"""
-
-    # 1タグあたりの取得ページ数（1ページ30件）。過剰な取得を避けるための上限
-    MAX_PAGES: int = 3
 
     def __init__(self, api: Any = None):
         self._api_override = api
@@ -36,21 +34,46 @@ class PixivTagSearch(NovelSearchInterface):
         """収集タグごとに小説検索を行い、重複を除いた一覧を返す"""
         with DBSessionManager.session() as session:
             tags = SearchTagService(session).get_active()
+            settings = AppSettingService(session)
+            max_pages = settings.get_int("pixiv_tag_search_pages")
+            interval = settings.get_float("pixiv_api_interval_seconds")
+            allowed_x_restricts = settings.get_allowed_x_restricts()
+            foreign_filter_enabled = settings.get_bool(
+                "pixiv_foreign_language_filter_enabled"
+            )
 
         api = self._get_api()
         summaries: dict[str, NovelSummary] = {}
         for tag in tags:
             if self._api_override is None:
                 # 実APIへの連続アクセスを抑える
-                time.sleep(1.0)
-            for novel in self._fetch_novels_by_tag(api, tag.name):
+                time.sleep(interval)
+            for novel in self._fetch_novels_by_tag(
+                api,
+                tag.name,
+                max_pages=max_pages,
+                interval=interval,
+                allowed_x_restricts=allowed_x_restricts,
+                foreign_filter_enabled=foreign_filter_enabled,
+            ):
                 summaries.setdefault(novel.source_url, novel)
         return list(summaries.values())
 
-    def _fetch_novels_by_tag(self, api: Any, tag_name: str) -> list[NovelSummary]:
+    def _fetch_novels_by_tag(
+        self,
+        api: Any,
+        tag_name: str,
+        *,
+        max_pages: int,
+        interval: float,
+        allowed_x_restricts: set[int],
+        foreign_filter_enabled: bool,
+    ) -> list[NovelSummary]:
         results: list[NovelSummary] = []
         offset: str | None = None
-        for _ in range(self.MAX_PAGES):
+        for page_index in range(max_pages):
+            if page_index > 0 and self._api_override is None:
+                time.sleep(interval)
             # 翻訳タグでのマッチと素のキーワードマッチを切ることで、
             # 外国語版の作品が検索結果に混ざるのを抑える
             response = api.search_novel(
@@ -88,10 +111,9 @@ class PixivTagSearch(NovelSearchInterface):
                     for t in novel.get("tags") or []
                     if isinstance(t, dict)
                 ]
-                if has_foreign_language_tag(tag_names):
+                if foreign_filter_enabled and has_foreign_language_tag(tag_names):
                     continue
-                # 年齢制限は区分1のみを集める（全年齢・区分2は除く）
-                if novel.get("x_restrict") != 1:
+                if novel.get("x_restrict") not in allowed_x_restricts:
                     continue
                 series = novel.get("series")
                 if series:

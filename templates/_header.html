@@ -16,10 +16,11 @@
             <li><a href="/local_novels" {% if menu_page == "local_novels" %}aria-current="page"{% endif %}>ローカル小説</a></li>
             <li class="menu-group">
                 <details class="menu-dropdown">
-                    <summary class="menu-group-button{% if menu_page in ('excluded_novels', 'search_targets') %} menu-group-button-active{% endif %}" aria-label="管理メニュー">管理</summary>
+                    <summary class="menu-group-button{% if menu_page in ('excluded_novels', 'search_targets', 'settings') %} menu-group-button-active{% endif %}" aria-label="管理メニュー">管理</summary>
                     <ul class="menu-dropdown-list" aria-label="管理">
                         <li><a href="/excluded_novels" {% if menu_page == "excluded_novels" %}aria-current="page"{% endif %}>除外した小説一覧</a></li>
                         <li><a href="/search_targets" {% if menu_page == "search_targets" %}aria-current="page"{% endif %}>収集対象</a></li>
+                        <li><a href="/settings" {% if menu_page == "settings" %}aria-current="page"{% endif %}>設定</a></li>
                     </ul>
                 </details>
             </li>

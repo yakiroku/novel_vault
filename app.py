@@ -17,6 +17,7 @@ from models.novel_tag_model import NovelTagModel
 from models.paragraph_model import ParagraphModel
 from models.tag_model import TagModel
 from repositories.services.chapter_service import ChapterService
+from repositories.services.app_setting_service import AppSettingService
 from repositories.services.excluded_tag_service import ExcludedTagService
 # from repositories.services.novel_favorite_service import NovelFavoriteService
 from repositories.services.novel_favorite_service import NovelFavoriteService
@@ -37,8 +38,9 @@ app = Flask(__name__)
 # PDFアップロードの上限サイズ（50MB）
 app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024
 
-# 1ページに表示する結果数
-RESULTS_PER_PAGE = 50
+def _results_per_page(session) -> int:
+    """1ページに表示する結果数（設定画面で変更可能。未設定時は既定値50）"""
+    return AppSettingService(session).get_int("results_per_page")
 
 
 def _pagination(current_page: int, total_pages: int, total_results: int, per_page: int):
@@ -235,6 +237,7 @@ def search():
     stale_duplicate_ids: list[int] = []
 
     with DBSessionManager.session() as session:
+        results_per_page = _results_per_page(session)
         if novel_id_filter:
             try:
                 _novel_row = session.execute(
@@ -371,7 +374,7 @@ def search():
                 count_stmt = count_stmt.filter(NovelModel.id.in_(tag_novel_subquery))
             
             total_results = session.execute(count_stmt).scalar()
-            total_pages = ceil(total_results / RESULTS_PER_PAGE) # type: ignore
+            total_pages = ceil(total_results / results_per_page) # type: ignore
 
             # 2. 現在のページに必要な「Chapter.id」だけを取得 (LIMIT / OFFSET)
             # ここでDB側にページネーションを任せるのが最大のポイントです
@@ -393,8 +396,8 @@ def search():
                     order_by = desc(ChapterModel.posted_at)
                     sort_col = ChapterModel.posted_at
 
-            offset_val = (page - 1) * RESULTS_PER_PAGE
-            
+            offset_val = (page - 1) * results_per_page
+
             # --- 修正箇所 ---
             # select に ChapterModel.id だけでなく sort_col も含める
             columns_to_select: list[Any] = [ChapterModel.id]
@@ -412,7 +415,7 @@ def search():
                 )
                 .filter(NovelModel.excluded == False)
                 .order_by(order_by)
-                .limit(RESULTS_PER_PAGE)
+                .limit(results_per_page)
                 .offset(offset_val)
             )
             if novel_id_filter:
@@ -565,7 +568,7 @@ def search():
                         ChapterModel.novel_id == browse_novel_id,
                     )
                 ).scalar() or 0
-                total_pages = ceil(total_results / RESULTS_PER_PAGE)
+                total_pages = ceil(total_results / results_per_page)
 
                 if sort_order == "asc":
                     browse_order = asc(ChapterModel.posted_at)
@@ -584,8 +587,8 @@ def search():
                         ChapterModel.novel_id == browse_novel_id,
                     )
                     .order_by(browse_order)
-                    .limit(RESULTS_PER_PAGE)
-                    .offset((page - 1) * RESULTS_PER_PAGE)
+                    .limit(results_per_page)
+                    .offset((page - 1) * results_per_page)
                 ).scalars().all()
 
                 if chapters:
@@ -720,7 +723,7 @@ def search():
                 _result["is_favorite"] = _result["novel_id"] in _favorite_tags_by_novel
 
     page_numbers, page_start, page_end = _pagination(
-        page, total_pages, int(total_results or 0), RESULTS_PER_PAGE
+        page, total_pages, int(total_results or 0), results_per_page
     )
     return render_template(
         "search.html",
@@ -775,9 +778,9 @@ def local_novels():
     if sort_order not in ("created_desc", "created_asc", "title_asc", "updated_desc"):
         sort_order = "created_desc"
     page = int(request.values.get("page", 1))
-    per_page = 20
 
     with DBSessionManager.session() as session:
+        per_page = _results_per_page(session)
         stmt = (
             select(NovelModel)
             .where(NovelModel.site == Site.LOCAL.value)
@@ -941,8 +944,8 @@ def favorites():
             if tag_name not in favorite_tags_filter:
                 favorite_tags_filter.append(tag_name)
 
-    per_page = 20
     with DBSessionManager.session() as session:
+        per_page = _results_per_page(session)
         service = NovelFavoriteService(session)
         results, total_results = service.list_favorites(
             search_terms, match_mode, favorite_tags_filter, sort_order, page, per_page
@@ -1089,12 +1092,13 @@ def excluded_novels():
     """
     keyword = request.values.get("q", "").strip()
     page = int(request.values.get("page", 1))
-    offset_val = (page - 1) * RESULTS_PER_PAGE
 
     with DBSessionManager.session() as session:
+        results_per_page = _results_per_page(session)
+        offset_val = (page - 1) * results_per_page
         novel_service = NovelService(session)
         novels, total_results = novel_service.search_excluded_novels(
-            keyword, RESULTS_PER_PAGE, offset_val
+            keyword, results_per_page, offset_val
         )
         excluded_tag_service = ExcludedTagService(session)
         excluded_tags = excluded_tag_service.get_all()
@@ -1107,9 +1111,9 @@ def excluded_novels():
             )
             excluded_reasons[novel.id] = matched[1] if matched else None
 
-    total_pages = ceil(total_results / RESULTS_PER_PAGE)
+    total_pages = ceil(total_results / results_per_page)
     page_numbers, page_start, page_end = _pagination(
-        page, total_pages, total_results, RESULTS_PER_PAGE
+        page, total_pages, total_results, results_per_page
     )
     return render_template(
         "excluded_novels.html",
@@ -1280,21 +1284,107 @@ def delete_pixiv_author():
         return _delete_search_target(PixivAuthorService(session))
 
 
+@app.route("/settings")
+def settings_page():
+    """アプリケーション設定の画面（DBで管理する設定値を編集する）"""
+    with DBSessionManager.session() as session:
+        service = AppSettingService(session)
+        values = service.get_all()
+        allowed_x_restricts = service.get_allowed_x_restricts()
+        foreign_filter_enabled = service.get_bool(
+            "pixiv_foreign_language_filter_enabled"
+        )
+    return render_template(
+        "settings.html",
+        values=values,
+        allowed_x_restricts=allowed_x_restricts,
+        foreign_filter_enabled=foreign_filter_enabled,
+    )
+
+
+def _bounded_int(form, key: str, default: int, minimum: int, maximum: int) -> str:
+    try:
+        value = int(form.get(key, ""))
+    except ValueError:
+        value = default
+    return str(max(minimum, min(maximum, value)))
+
+
+@app.route("/settings/save", methods=["POST"])
+def save_settings():
+    allowed = [
+        value
+        for value in request.form.getlist("allowed_x_restrict")
+        if value in ("0", "1", "2")
+    ]
+    if not allowed:
+        allowed = ["1"]
+    values = {
+        "pixiv_tag_search_pages": _bounded_int(
+            request.form, "pixiv_tag_search_pages", 3, 1, 20
+        ),
+        "pixiv_author_search_pages": _bounded_int(
+            request.form, "pixiv_author_search_pages", 1, 1, 20
+        ),
+        "pixiv_author_backfill_max_pages": _bounded_int(
+            request.form, "pixiv_author_backfill_max_pages", 100, 1, 500
+        ),
+        "pixiv_api_interval_seconds": str(
+            min(10.0, max(0.0, _bounded_float_value()))
+        ),
+        "pixiv_allowed_x_restricts": ",".join(allowed),
+        "pixiv_foreign_language_filter_enabled": (
+            "true" if request.form.get("pixiv_foreign_language_filter_enabled") else "false"
+        ),
+        "results_per_page": _bounded_int(
+            request.form, "results_per_page", 50, 1, 200
+        ),
+        "pdf_preview_ttl_seconds": _bounded_int(
+            request.form, "pdf_preview_ttl_seconds", 3600, 60, 86400
+        ),
+        "nocturne_tag_search_pages": _bounded_int(
+            request.form, "nocturne_tag_search_pages", 1, 1, 20
+        ),
+        "nocturne_author_search_pages": _bounded_int(
+            request.form, "nocturne_author_search_pages", 1, 0, 100
+        ),
+    }
+    with DBSessionManager.auto_commit_session() as session:
+        AppSettingService(session).set_many(values)
+    return redirect("/settings")
+
+
+def _bounded_float_value() -> float:
+    try:
+        return float(request.form.get("pixiv_api_interval_seconds", ""))
+    except ValueError:
+        return 1.0
+
+
 # PDFプレビュー用の一時保存（アップロードされたPDFを登録確定まで保持する）
 _PREVIEW_DIR = Path(tempfile.gettempdir()) / "novel_vault_pdf_previews"
-_PREVIEW_TTL_SECONDS = 3600
 _PREVIEW_TOKEN_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _pdf_preview_ttl_seconds() -> int:
+    """PDFプレビューの保持時間（設定画面で変更可能。取得できない場合は既定値3600）"""
+    try:
+        with DBSessionManager.session() as session:
+            return AppSettingService(session).get_int("pdf_preview_ttl_seconds")
+    except Exception:
+        return 3600
 
 
 def _sweep_old_previews() -> None:
     now = time.time()
+    ttl_seconds = _pdf_preview_ttl_seconds()
     try:
         files = list(_PREVIEW_DIR.glob("*"))
     except OSError:
         return
     for path in files:
         try:
-            if now - path.stat().st_mtime > _PREVIEW_TTL_SECONDS:
+            if now - path.stat().st_mtime > ttl_seconds:
                 path.unlink(missing_ok=True)
         except OSError:
             continue

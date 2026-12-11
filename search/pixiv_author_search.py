@@ -4,6 +4,7 @@ import urllib.parse
 from typing import Any
 
 from db.db_session_manager import DBSessionManager
+from repositories.services.app_setting_service import AppSettingService
 from repositories.services.pixiv_author_service import PixivAuthorService
 from search.novel_search_interface import NovelSearchInterface
 from shared.enums.site import Site
@@ -16,11 +17,6 @@ logger = logging.getLogger(__name__)
 
 class PixivAuthorSearch(NovelSearchInterface):
     """登録されたpixiv著者（ユーザーID）の小説を集める"""
-
-    # 通常時に1著者あたり取得するページ数（1ページ30件）
-    MAX_PAGES: int = 1
-    # 初回登録時に全件取得する際の上限ページ数（安全のための上限）
-    MAX_BACKFILL_PAGES: int = 100
 
     def __init__(self, api: Any = None):
         self._api_override = api
@@ -38,14 +34,29 @@ class PixivAuthorSearch(NovelSearchInterface):
         """有効なpixiv著者ごとに小説一覧を取得し、重複を除いた一覧を返す"""
         with DBSessionManager.session() as session:
             authors = PixivAuthorService(session).get_active()
+            settings = AppSettingService(session)
+            normal_pages = settings.get_int("pixiv_author_search_pages")
+            backfill_pages = settings.get_int("pixiv_author_backfill_max_pages")
+            interval = settings.get_float("pixiv_api_interval_seconds")
+            allowed_x_restricts = settings.get_allowed_x_restricts()
+            foreign_filter_enabled = settings.get_bool(
+                "pixiv_foreign_language_filter_enabled"
+            )
 
         api = self._get_api()
         summaries: dict[str, NovelSummary] = {}
         for author in authors:
             if self._api_override is None:
                 # 実APIへの連続アクセスを抑える
-                time.sleep(1.0)
-            novels, completed = self._fetch_novels_by_author(api, author)
+                time.sleep(interval)
+            novels, completed = self._fetch_novels_by_author(
+                api,
+                author,
+                max_pages=normal_pages if author.backfilled else backfill_pages,
+                interval=interval,
+                allowed_x_restricts=allowed_x_restricts,
+                foreign_filter_enabled=foreign_filter_enabled,
+            )
             for novel in novels:
                 summaries.setdefault(novel.source_url, novel)
             if not author.backfilled and completed:
@@ -54,13 +65,23 @@ class PixivAuthorSearch(NovelSearchInterface):
                     PixivAuthorService(session).mark_backfilled(author.id)
         return list(summaries.values())
 
-    def _fetch_novels_by_author(self, api: Any, author) -> tuple[list[NovelSummary], bool]:
+    def _fetch_novels_by_author(
+        self,
+        api: Any,
+        author,
+        *,
+        max_pages: int,
+        interval: float,
+        allowed_x_restricts: set[int],
+        foreign_filter_enabled: bool,
+    ) -> tuple[list[NovelSummary], bool]:
         user_id = author.user_id
-        max_pages = self.MAX_PAGES if author.backfilled else self.MAX_BACKFILL_PAGES
         results: list[NovelSummary] = []
         offset: str | None = None
         completed = False
-        for _ in range(max_pages):
+        for page_index in range(max_pages):
+            if page_index > 0 and self._api_override is None:
+                time.sleep(interval)
             response = api.user_novels(user_id, offset=offset)
             error = response.get("error") if isinstance(response, dict) else None
             if error:
@@ -84,10 +105,9 @@ class PixivAuthorSearch(NovelSearchInterface):
                     for t in novel.get("tags") or []
                     if isinstance(t, dict)
                 ]
-                if has_foreign_language_tag(tag_names):
+                if foreign_filter_enabled and has_foreign_language_tag(tag_names):
                     continue
-                # 年齢制限は区分1のみを集める（全年齢・区分2は除く）
-                if novel.get("x_restrict") != 1:
+                if novel.get("x_restrict") not in allowed_x_restricts:
                     continue
                 series = novel.get("series")
                 if series:

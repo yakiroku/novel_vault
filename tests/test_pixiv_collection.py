@@ -255,12 +255,13 @@ def test_tag_search_dedupes_series_and_paginates(monkeypatch, db_session):
     service.add("合成タグ")
     paused = service.add("停止タグ")
     service.set_enabled(paused.id, False)
+    from repositories.services.app_setting_service import AppSettingService
+
+    AppSettingService(db_session).set_many({"pixiv_tag_search_pages": "2"})
     db_session.commit()
     _use_synthetic_db(monkeypatch, db_session)
 
     searcher = PixivTagSearch(api=FakeSearchAPI())
-    assert searcher.MAX_PAGES == 3
-    searcher.MAX_PAGES = 2
     results = searcher.fetch_novel_list()
 
     assert searcher._api_override.last_search_target == "exact_match_for_tags"

@@ -15,6 +15,8 @@ class SearchAuthorModel(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)  # 作者名
     # Falseの間は検索対象から外す（一時停止）
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # 初回だけ全ページを取得してバックフィル済みかどうか（通常は設定ページ数のみ）
+    backfilled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(LOCAL_TZ)
     )
