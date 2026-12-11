@@ -1,6 +1,6 @@
 import hashlib
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -210,7 +210,7 @@ class MhtmlImportService:
 
         chapter_service = ChapterService(self.session)
         successes: list[MhtmlWorkFileSuccess] = []
-        for filename, data, extracted in extracted_items:
+        for file_index, (filename, data, extracted) in enumerate(extracted_items):
             file_hash = hashlib.sha256(data).hexdigest()[:16]
             chapter_source_url = f"{novel_source_url}#file-{file_hash}"
             chapter_service.upsert(
@@ -218,7 +218,7 @@ class MhtmlImportService:
                 chapter=Chapter(
                     title=extracted.title or Path(filename).stem,
                     source_url=chapter_source_url,
-                    posted_at=now,
+                    posted_at=now + timedelta(seconds=file_index),
                 ),
                 chapter_content=ChapterContent(content=extracted.text),
             )
@@ -294,7 +294,7 @@ class MhtmlImportService:
 
         chapter_service = ChapterService(self.session)
         successes: list[MhtmlWorkFileSuccess] = []
-        for filename, data, extracted in extracted_items:
+        for file_index, (filename, data, extracted) in enumerate(extracted_items):
             file_hash = hashlib.sha256(data).hexdigest()[:16]
             chapter_source_url = f"{novel.source_url}#file-{file_hash}"
             chapter_service.upsert(
@@ -302,7 +302,7 @@ class MhtmlImportService:
                 chapter=Chapter(
                     title=extracted.title or Path(filename).stem,
                     source_url=chapter_source_url,
-                    posted_at=now,
+                    posted_at=now + timedelta(seconds=file_index),
                 ),
                 chapter_content=ChapterContent(content=extracted.text),
             )
