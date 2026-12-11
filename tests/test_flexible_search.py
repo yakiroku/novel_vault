@@ -168,6 +168,11 @@ def test_search_page_has_favorite_add_dialog(monkeypatch, db_session):
     assert b'id="favorite-add-dialog"' in response.data
     assert "よく使うお気に入りタグ".encode() in response.data
     assert "よく使うタグX".encode() in response.data
+    # 新規タグの入力欄があり、よく使うタグがよく使うキーワードより上にある
+    assert b'id="favorite-add-new-tag"' in response.data
+    assert response.data.index(b'id="favorite-add-tags-label"') < response.data.index(
+        b'id="favorite-add-frequent-label"'
+    )
 
 
 def test_toggle_route_with_tags(monkeypatch, db_session):

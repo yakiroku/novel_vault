@@ -238,8 +238,6 @@
         <div class="favorite-tag-picker">
             <span class="targets-label" id="favorite-add-keyword-label">入力中のキーワード</span>
             <ul class="chips" id="favorite-add-keyword-list" aria-labelledby="favorite-add-keyword-label"></ul>
-            <span class="targets-label" id="favorite-add-frequent-label">よく使うキーワード</span>
-            <ul class="chips" id="favorite-add-frequent-list" aria-labelledby="favorite-add-frequent-label"></ul>
             {% if favorite_tag_suggestions %}
                 <span class="targets-label" id="favorite-add-tags-label">よく使うお気に入りタグ</span>
                 <ul class="chips" id="favorite-add-tags-list" aria-labelledby="favorite-add-tags-label">
@@ -248,6 +246,10 @@
                     {% endfor %}
                 </ul>
             {% endif %}
+            <span class="targets-label" id="favorite-add-frequent-label">よく使うキーワード</span>
+            <ul class="chips" id="favorite-add-frequent-list" aria-labelledby="favorite-add-frequent-label"></ul>
+            <label for="favorite-add-new-tag">新しいタグ</label>
+            <input type="text" id="favorite-add-new-tag" placeholder="カンマ区切りで複数指定できます">
         </div>
         <div class="dialog-actions">
             <button type="button" class="dialog-button dialog-confirm" id="favorite-add-confirm">追加する</button>
@@ -437,6 +439,8 @@
         };
         const openFavoriteAddDialog = (form, button) => {
             pendingFavoriteForm = form;
+            const newTagInput = document.getElementById("favorite-add-new-tag");
+            if (newTagInput) newTagInput.value = "";
             favoriteAddNovelTitle.textContent =
                 (button.getAttribute("aria-label") || "").replace(/ をお気に入り$/, "");
             favoriteAddDialog
@@ -484,6 +488,13 @@
             const tags = [...favoriteAddDialog.querySelectorAll(".fav-tag-pick[aria-pressed='true']")].map(
                 (chip) => chip.dataset.tag
             );
+            const newTagInput = document.getElementById("favorite-add-new-tag");
+            for (const tag of (newTagInput?.value || "")
+                .split(/[,、\s]+/)
+                .map((value) => value.trim())
+                .filter(Boolean)) {
+                if (!tags.includes(tag)) tags.push(tag);
+            }
             favoriteAddDialog.close();
             await submitFavoriteToggle(form, tags);
         });
