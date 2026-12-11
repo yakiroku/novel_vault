@@ -56,6 +56,10 @@
             </div>
             <button class="search-submit" type="submit">検索</button>
         </div>
+        <div class="frequent-keywords" id="frequent-keywords" hidden>
+            <span class="targets-label" id="frequent-keywords-label">よく使うキーワード</span>
+            <ul class="chips" id="frequent-keyword-list" aria-labelledby="frequent-keywords-label"></ul>
+        </div>
         <span class="hint" id="q-help">空白で区切った複数の語を検索できます（ひらがな・カタカナの表記ゆれにも対応します）。チェックした検索対象から検索します。</span>
 
         {% set advanced_open = tag_filter_list or selected_targets != ["body"] %}
@@ -103,10 +107,6 @@
                 <ul class="chips" id="saved-search-list" aria-labelledby="saved-searches-label"></ul>
                 <p class="hint" id="saved-search-empty">キーワードやタグを入力して「現在の検索を保存」を押すと、ワンクリックで再検索できるようここに残ります。ふだん使うキーワードは自動で「よく使うキーワード」に並びます。</p>
                 <button type="button" class="save-search-button" id="save-current-search">現在の検索を保存</button>
-            </div>
-            <div class="frequent-keywords" id="frequent-keywords" hidden>
-                <span class="targets-label" id="frequent-keywords-label">よく使うキーワード</span>
-                <ul class="chips" id="frequent-keyword-list" aria-labelledby="frequent-keywords-label"></ul>
             </div>
         </details>
     </form>

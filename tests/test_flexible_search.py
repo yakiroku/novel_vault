@@ -127,8 +127,10 @@ def test_advanced_conditions_collapsed_by_default(monkeypatch, db_session):
     assert b'<details class="advanced-search" id="advanced-search"' in response.data
     assert b'id="advanced-search" open' not in response.data
     assert b'<details class="saved-search-details" id="saved-search-details">' in response.data
-    # よく使う検索は詳細条件より下に置かれる
-    assert response.data.index(b'id="advanced-search"') < response.data.index(
+    # よく使うキーワードはキーワード入力の直後、よく使う検索は詳細条件より下に置かれる
+    assert response.data.index(b'id="q"') < response.data.index(
+        b'id="frequent-keywords"'
+    ) < response.data.index(b'id="advanced-search"') < response.data.index(
         b'id="saved-search-details"'
     )
 
