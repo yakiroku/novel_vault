@@ -88,13 +88,25 @@ def test_author_search_filters_and_dedupes_series(monkeypatch, db_session):
     _use_synthetic_db(monkeypatch, db_session)
 
     searcher = PixivAuthorSearch(api=FakeAuthorAPI())
-    searcher.MAX_PAGES = 2
+    # 初回は全ページ（バックフィル）取得し、完了後はバックフィル済みになる
     results = searcher.fetch_novel_list()
+    db_session.commit()
 
     assert [r.source_url for r in results] == [
         "https://www.pixiv.net/novel/show.php?id=401",
         "https://www.pixiv.net/novel/series/900",
         "https://www.pixiv.net/novel/show.php?id=407",
+    ]
+    assert (
+        db_session.query(PixivAuthorModel).filter_by(user_id=12345).one().backfilled
+        is True
+    )
+
+    # 2回目以降は最新1ページのみ取得する
+    second_results = searcher.fetch_novel_list()
+    assert [r.source_url for r in second_results] == [
+        "https://www.pixiv.net/novel/show.php?id=401",
+        "https://www.pixiv.net/novel/series/900",
     ]
 
 

@@ -17,8 +17,10 @@ logger = logging.getLogger(__name__)
 class PixivAuthorSearch(NovelSearchInterface):
     """登録されたpixiv著者（ユーザーID）の小説を集める"""
 
-    # 1著者あたりの取得ページ数（1ページ30件）。過剰な取得を避けるための上限
+    # 通常時に1著者あたり取得するページ数（1ページ30件）
     MAX_PAGES: int = 1
+    # 初回登録時に全件取得する際の上限ページ数（安全のための上限）
+    MAX_BACKFILL_PAGES: int = 100
 
     def __init__(self, api: Any = None):
         self._api_override = api
@@ -43,14 +45,22 @@ class PixivAuthorSearch(NovelSearchInterface):
             if self._api_override is None:
                 # 実APIへの連続アクセスを抑える
                 time.sleep(1.0)
-            for novel in self._fetch_novels_by_author(api, author.user_id):
+            novels, completed = self._fetch_novels_by_author(api, author)
+            for novel in novels:
                 summaries.setdefault(novel.source_url, novel)
+            if not author.backfilled and completed:
+                # 全ページ取得できた著者は、次回から最新1ページのみ取得する
+                with DBSessionManager.auto_commit_session() as session:
+                    PixivAuthorService(session).mark_backfilled(author.id)
         return list(summaries.values())
 
-    def _fetch_novels_by_author(self, api: Any, user_id: int) -> list[NovelSummary]:
+    def _fetch_novels_by_author(self, api: Any, author) -> tuple[list[NovelSummary], bool]:
+        user_id = author.user_id
+        max_pages = self.MAX_PAGES if author.backfilled else self.MAX_BACKFILL_PAGES
         results: list[NovelSummary] = []
         offset: str | None = None
-        for _ in range(self.MAX_PAGES):
+        completed = False
+        for _ in range(max_pages):
             response = api.user_novels(user_id, offset=offset)
             error = response.get("error") if isinstance(response, dict) else None
             if error:
@@ -103,10 +113,12 @@ class PixivAuthorSearch(NovelSearchInterface):
 
             next_url = response.get("next_url")
             if not next_url:
+                completed = True
                 break
             offset = urllib.parse.parse_qs(urllib.parse.urlparse(next_url).query).get(
                 "offset", [None]
             )[0]
             if not offset:
+                completed = True
                 break
-        return results
+        return results, completed

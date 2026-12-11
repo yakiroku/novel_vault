@@ -47,6 +47,14 @@ class PixivAuthorQueries:
         self.session.flush()
         return author
 
+    def mark_backfilled(self, author_id: int) -> bool:
+        author = self.session.get(PixivAuthorModel, author_id)
+        if author is None:
+            return False
+        author.backfilled = True
+        self.session.flush()
+        return True
+
     def set_enabled(self, author_id: int, enabled: bool) -> bool:
         author = self.session.get(PixivAuthorModel, author_id)
         if author is None:

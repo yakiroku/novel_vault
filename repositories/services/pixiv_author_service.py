@@ -19,6 +19,9 @@ class PixivAuthorService:
         """pixiv著者をIDで追加する（停止中の同ID著者があれば再開する）"""
         return self.query.get_or_create(user_id, name.strip())
 
+    def mark_backfilled(self, author_id: int) -> bool:
+        return self.query.mark_backfilled(author_id)
+
     def set_enabled(self, author_id: int, enabled: bool) -> bool:
         return self.query.set_enabled(author_id, enabled)
 
