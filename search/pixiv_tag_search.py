@@ -9,6 +9,7 @@ from search.novel_search_interface import NovelSearchInterface
 from shared.enums.site import Site
 from shared.schemas.novel_summary import NovelSummary
 from util.env_config_loader import EnvConfigLoader
+from util.text_normalize import has_foreign_language_tag
 
 logger = logging.getLogger(__name__)
 
@@ -50,11 +51,15 @@ class PixivTagSearch(NovelSearchInterface):
         results: list[NovelSummary] = []
         offset: str | None = None
         for _ in range(self.MAX_PAGES):
+            # 翻訳タグでのマッチと素のキーワードマッチを切ることで、
+            # 外国語版の作品が検索結果に混ざるのを抑える
             response = api.search_novel(
                 tag_name,
                 search_target="partial_match_for_tags",
                 sort="date_desc",
                 offset=offset,
+                include_translated_tag_results="false",
+                merge_plain_keyword_results="false",
             )
             error = response.get("error") if isinstance(response, dict) else None
             if error:
@@ -68,6 +73,8 @@ class PixivTagSearch(NovelSearchInterface):
                         search_target="partial_match_for_tags",
                         sort="date_desc",
                         offset=offset,
+                        include_translated_tag_results="false",
+                        merge_plain_keyword_results="false",
                     )
                     error = response.get("error") if isinstance(response, dict) else None
                 if error:
@@ -75,6 +82,14 @@ class PixivTagSearch(NovelSearchInterface):
                     break
 
             for novel in response.get("novels") or []:
+                # 外国語版の作品は収集対象にしない
+                tag_names = [
+                    t.get("name") or ""
+                    for t in novel.get("tags") or []
+                    if isinstance(t, dict)
+                ]
+                if has_foreign_language_tag(tag_names):
+                    continue
                 series = novel.get("series")
                 if series:
                     # シリーズ作品はシリーズ単位で1つの小説として登録する

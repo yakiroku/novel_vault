@@ -148,6 +148,15 @@ def test_empty_chapter_content_raises():
         scraper.fetch_chapter_content("https://www.pixiv.net/novel/show.php?id=111")
 
 
+def test_foreign_language_novel_metadata_returns_none():
+    api = FakePixivAPI()
+    api.detail["tags"] = [{"name": "区分1"}, {"name": "中文"}]
+    scraper = PixivScraper(
+        _novel("https://www.pixiv.net/novel/show.php?id=111"), api=api
+    )
+    assert scraper.fetch_novel_metadata() is None
+
+
 def test_missing_novel_returns_none():
     api = FakePixivAPI()
     scraper = PixivScraper(
@@ -175,6 +184,12 @@ class FakeSearchAPI:
                         "id": 303,
                         "title": "第2話",
                         "series": {"id": 888, "title": "シリーズA"},
+                    },
+                    {
+                        "id": 305,
+                        "title": "中国語の小説",
+                        "series": None,
+                        "tags": [{"name": "中文/原创"}],
                     },
                 ],
                 "next_url": "https://app-api.pixiv.net/v1/search/novel?offset=30",

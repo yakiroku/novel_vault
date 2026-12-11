@@ -38,6 +38,30 @@ def term_variants(term: str) -> list[str]:
     return variants[:4]
 
 
+# 作品タグに含まれていたら外国語版とみなす言語タグの部分文字列（小文字で保持）
+FOREIGN_LANGUAGE_TAG_MARKERS = (
+    "中文",
+    "中國語",
+    "中国語",
+    "chinese",
+    "简体",
+    "繁体",
+    "繁體",
+    "한국어",
+    "korean",
+    "english",
+)
+
+
+def has_foreign_language_tag(tag_names: list[str]) -> bool:
+    """タグ一覧に外国語版を示す言語タグが含まれているか判定する"""
+    for tag_name in tag_names:
+        lowered = tag_name.casefold()
+        if any(marker in lowered for marker in FOREIGN_LANGUAGE_TAG_MARKERS):
+            return True
+    return False
+
+
 def normalize_work_key_part(text: str) -> str:
     """
     作品の重複判定用にタイトル等を正規化する。

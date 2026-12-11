@@ -1,4 +1,8 @@
-from util.text_normalize import is_duplicate_work, term_variants
+from util.text_normalize import (
+    has_foreign_language_tag,
+    is_duplicate_work,
+    term_variants,
+)
 
 
 def test_term_variants_include_kana_conversions():
@@ -31,6 +35,14 @@ def test_is_duplicate_work_author_kana_and_suffix_variants():
 
 def test_is_duplicate_work_title_minor_difference():
     assert is_duplicate_work("【短編版】銀の鍵の物語", "合成著者", "銀の鍵の物語", "合成著者")
+
+
+def test_has_foreign_language_tag():
+    assert has_foreign_language_tag(["中文/原创", "区分1"])
+    assert has_foreign_language_tag(["Chinese"])
+    assert has_foreign_language_tag(["한국어"])
+    assert not has_foreign_language_tag(["区分1", "巨乳"])
+    assert not has_foreign_language_tag([])
 
 
 def test_is_duplicate_work_rejects_different_author_or_title():
