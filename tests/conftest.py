@@ -29,6 +29,7 @@ from models.novel_favorite_tag_model import NovelFavoriteTagModel
 from models.novel_model import NovelModel
 from models.novel_tag_model import NovelTagModel
 from models.paragraph_model import ParagraphModel
+from models.app_setting_model import AppSettingModel
 from models.pixiv_author_model import PixivAuthorModel
 from models.search_author_model import SearchAuthorModel
 from models.search_tag_model import SearchTagModel
@@ -62,6 +63,7 @@ def db_session():
             SearchTagModel.__table__,
             SearchAuthorModel.__table__,
             PixivAuthorModel.__table__,
+            AppSettingModel.__table__,
         ],
     )
     # chapter_histories はMySQLのLONGTEXTを含むため、SQLite用に同等カラムで手動作成する

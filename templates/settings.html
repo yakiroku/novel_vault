@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>設定</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    {% set menu_page = "settings" %}
+    {% include "_header.html" %}
+    <h1 class="page-title">設定</h1>
+
+    <form class="settings-form" action="/settings/save" method="post">
+        <fieldset>
+            <legend>pixiv収集</legend>
+            <div class="settings-field">
+                <label for="pixiv-tag-search-pages">タグ検索の取得ページ数</label>
+                <input type="number" id="pixiv-tag-search-pages" name="pixiv_tag_search_pages" min="1" max="20" value="{{ values.pixiv_tag_search_pages }}">
+                <span class="hint">1ページ30件です。</span>
+            </div>
+            <div class="settings-field">
+                <label for="pixiv-author-search-pages">著者検索の通常時ページ数</label>
+                <input type="number" id="pixiv-author-search-pages" name="pixiv_author_search_pages" min="1" max="20" value="{{ values.pixiv_author_search_pages }}">
+                <span class="hint">初回登録時は全ページを取得します。</span>
+            </div>
+            <div class="settings-field">
+                <label for="pixiv-author-backfill-max-pages">著者検索の初回取得の上限ページ数</label>
+                <input type="number" id="pixiv-author-backfill-max-pages" name="pixiv_author_backfill_max_pages" min="1" max="500" value="{{ values.pixiv_author_backfill_max_pages }}">
+            </div>
+            <div class="settings-field">
+                <label for="pixiv-api-interval-seconds">API呼び出しの間隔（秒）</label>
+                <input type="number" id="pixiv-api-interval-seconds" name="pixiv_api_interval_seconds" min="0" max="10" step="0.1" value="{{ values.pixiv_api_interval_seconds }}">
+                <span class="hint">1回ごとにこの秒数だけ間隔を空けます。</span>
+            </div>
+            <fieldset class="settings-subfield">
+                <legend>年齢制限の対象</legend>
+                <label class="check-label"><input type="checkbox" name="allowed_x_restrict" value="0" {% if 0 in allowed_x_restricts %}checked{% endif %}> 全年齢</label>
+                <label class="check-label"><input type="checkbox" name="allowed_x_restrict" value="1" {% if 1 in allowed_x_restricts %}checked{% endif %}> 区分1</label>
+                <label class="check-label"><input type="checkbox" name="allowed_x_restrict" value="2" {% if 2 in allowed_x_restricts %}checked{% endif %}> 区分2</label>
+                <span class="hint">チェックしたものだけを集めます。未選択の場合は区分1のみになります。</span>
+            </fieldset>
+            <div class="settings-field">
+                <label class="check-label"><input type="checkbox" name="pixiv_foreign_language_filter_enabled" {% if foreign_filter_enabled %}checked{% endif %}> 外国語タグの作品を除外する</label>
+            </div>
+        </fieldset>
+
+        <fieldset>
+            <legend>ノクターン収集</legend>
+            <div class="settings-field">
+                <label for="nocturne-tag-search-pages">タグ検索の取得ページ数</label>
+                <input type="number" id="nocturne-tag-search-pages" name="nocturne_tag_search_pages" min="1" max="20" value="{{ values.nocturne_tag_search_pages }}">
+                <span class="hint">日次・週次のタグ検索に共通です。</span>
+            </div>
+            <div class="settings-field">
+                <label for="nocturne-author-search-pages">著者検索の通常時ページ数</label>
+                <input type="number" id="nocturne-author-search-pages" name="nocturne_author_search_pages" min="0" max="100" value="{{ values.nocturne_author_search_pages }}">
+                <span class="hint">初回登録時は全ページを取得します。0を指定すると毎回全ページ取得します。</span>
+            </div>
+        </fieldset>
+
+        <fieldset>
+            <legend>表示・保存</legend>
+            <div class="settings-field">
+                <label for="results-per-page">1ページあたりの表示件数</label>
+                <input type="number" id="results-per-page" name="results_per_page" min="1" max="200" value="{{ values.results_per_page }}">
+            </div>
+            <div class="settings-field">
+                <label for="pdf-preview-ttl-seconds">PDFプレビューの保持時間（秒）</label>
+                <input type="number" id="pdf-preview-ttl-seconds" name="pdf_preview_ttl_seconds" min="60" max="86400" value="{{ values.pdf_preview_ttl_seconds }}">
+            </div>
+        </fieldset>
+
+        <button class="search-submit" type="submit">保存</button>
+    </form>
+</body>
+</html>
