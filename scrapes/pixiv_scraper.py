@@ -75,7 +75,7 @@ class PixivScraper(NovelScraperInterface):
         response = func(*args)
         if self._api_override is None:
             # 実APIへの連続アクセスを抑える（テスト用の差し替えAPIでは間隔を空けない）
-            time.sleep(0.5)
+            time.sleep(1.0)
         message = _error_message(response)
         if message is not None and (
             "rate limit" in message.lower() or "too many" in message.lower()

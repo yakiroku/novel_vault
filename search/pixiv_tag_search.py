@@ -41,7 +41,7 @@ class PixivTagSearch(NovelSearchInterface):
         for tag in tags:
             if self._api_override is None:
                 # 実APIへの連続アクセスを抑える
-                time.sleep(0.5)
+                time.sleep(1.0)
             for novel in self._fetch_novels_by_tag(api, tag.name):
                 summaries.setdefault(novel.source_url, novel)
         return list(summaries.values())
