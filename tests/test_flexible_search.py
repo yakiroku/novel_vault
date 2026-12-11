@@ -173,6 +173,9 @@ def test_search_page_has_favorite_add_dialog(monkeypatch, db_session):
     assert response.data.index(b'id="favorite-add-tags-label"') < response.data.index(
         b'id="favorite-add-frequent-label"'
     )
+    # サーバー描画チップも含めて切り替えられることと、選択中の表示があること
+    assert b'closest(".fav-tag-pick")' in response.data
+    assert b'id="favorite-add-selected"' in response.data
 
 
 def test_toggle_route_with_tags(monkeypatch, db_session):
