@@ -201,6 +201,7 @@ class FakeSearchAPI:
         }
 
     def search_novel(self, word, **kwargs):
+        self.last_search_target = kwargs.get("search_target")
         return self.pages[kwargs.get("offset")]
 
 
@@ -216,6 +217,7 @@ def test_tag_search_dedupes_series_and_paginates(monkeypatch, db_session):
     searcher.MAX_PAGES = 2
     results = searcher.fetch_novel_list()
 
+    assert searcher._api_override.last_search_target == "exact_match_for_tags"
     urls = [r.source_url for r in results]
     assert urls == [
         "https://www.pixiv.net/novel/show.php?id=301",

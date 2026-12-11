@@ -55,7 +55,7 @@ class PixivTagSearch(NovelSearchInterface):
             # 外国語版の作品が検索結果に混ざるのを抑える
             response = api.search_novel(
                 tag_name,
-                search_target="partial_match_for_tags",
+                search_target="exact_match_for_tags",
                 sort="date_desc",
                 offset=offset,
                 include_translated_tag_results="false",
@@ -70,7 +70,7 @@ class PixivTagSearch(NovelSearchInterface):
                     time.sleep(60)
                     response = api.search_novel(
                         tag_name,
-                        search_target="partial_match_for_tags",
+                        search_target="exact_match_for_tags",
                         sort="date_desc",
                         offset=offset,
                         include_translated_tag_results="false",
