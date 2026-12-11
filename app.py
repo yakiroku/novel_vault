@@ -19,8 +19,12 @@ from repositories.services.chapter_service import ChapterService
 # from repositories.services.novel_favorite_service import NovelFavoriteService
 from repositories.services.novel_favorite_service import NovelFavoriteService
 from repositories.services.novel_service import NovelService
-from repositories.services.mhtml_import_service import MhtmlImportService
-from repositories.services.pdf_import_service import PdfImportService
+from repositories.services.mhtml_import_service import (
+    MhtmlImportService,
+    MhtmlWorkFileFailure,
+)
+from repositories.services.pdf_import_service import PdfImportService, PdfWorkFileFailure
+from shared.enums.site import Site
 
 # Flask アプリケーションの初期化a
 app = Flask(__name__)
@@ -120,6 +124,7 @@ def search():
     total_pages = 0
     total_results = 0
     novel_filter_title = None
+    novel_is_local = False
     history_results = []
     history_total = 0
     history_searched = False
@@ -127,11 +132,14 @@ def search():
     with DBSessionManager.session() as session:
         if novel_id_filter:
             try:
-                novel_filter_title = session.execute(
-                    select(NovelModel.title).where(
+                _novel_row = session.execute(
+                    select(NovelModel.title, NovelModel.site).where(
                         NovelModel.id == int(novel_id_filter)
                     )
-                ).scalar_one_or_none()
+                ).first()
+                if _novel_row is not None:
+                    novel_filter_title = _novel_row[0]
+                    novel_is_local = _novel_row[1] == Site.LOCAL.value
             except ValueError:
                 novel_filter_title = None
         # よく使うタグ（除外されていない小説での利用数が多い順）
@@ -556,7 +564,27 @@ def search():
         history_results=history_results,
         history_total=history_total,
         history_searched=history_searched,
+        novel_is_local=novel_is_local,
     )
+
+@app.route("/novel_delete", methods=["POST"])
+def delete_local_novel():
+    """ローカル小説（PDF/MHTML登録分）を関連データごと削除する。"""
+    novel_id = request.form.get("novel_id")
+    deleted = False
+    if novel_id is not None:
+        try:
+            novel_id_int = int(novel_id)
+        except ValueError:
+            return redirect(request.referrer or "/")
+        with DBSessionManager.auto_commit_session() as session:
+            deleted = NovelService(session).delete_local_novel(novel_id_int)
+
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return jsonify({"ok": True, "novel_id": novel_id_int, "deleted": deleted})
+
+    return redirect("/")
+
 
 @app.route("/exclude", methods=["POST"])
 def exclude_novel():
@@ -857,7 +885,9 @@ def _load_pdf_preview(token: str) -> tuple[bytes, str] | None:
         return None
 
 
-def _render_pdf_upload(error=None, form=None, result=None, preview=None, status=200):
+def _render_pdf_upload(
+    error=None, form=None, result=None, preview=None, work_result=None, status=200
+):
     if form is None:
         form = {
             "title": "",
@@ -869,7 +899,12 @@ def _render_pdf_upload(error=None, form=None, result=None, preview=None, status=
         }
     return (
         render_template(
-            "pdf_upload.html", error=error, form=form, result=result, preview=preview
+            "pdf_upload.html",
+            error=error,
+            form=form,
+            result=result,
+            preview=preview,
+            work_result=work_result,
         ),
         status,
     )
@@ -942,11 +977,53 @@ def pdf_upload():
         return _render_pdf_upload(form=form, result=result)
 
     # プレビュー（テキスト抽出と章分割プランだけ見せて、まだ登録しない）
-    uploaded = request.files.get("pdf_file")
-    if uploaded is None or not uploaded.filename:
+    uploaded_files = [
+        f for f in request.files.getlist("pdf_file") if f is not None and f.filename
+    ]
+    if not uploaded_files:
         return _render_pdf_upload(
             error="PDFファイルを選択してください。", form=form, status=400
         )
+
+    # 複数ファイルは同一作品としてまとめて登録する（プレビューは経由しない）
+    if len(uploaded_files) > 1:
+        accepted: list[tuple[bytes, str]] = []
+        failures: list[PdfWorkFileFailure] = []
+        for uploaded_file in uploaded_files:
+            if uploaded_file.filename.lower().endswith(".pdf"):
+                accepted.append((uploaded_file.read(), uploaded_file.filename))
+            else:
+                failures.append(
+                    PdfWorkFileFailure(
+                        filename=uploaded_file.filename,
+                        error="PDFファイル（.pdf）を選択してください。",
+                    )
+                )
+        try:
+            with DBSessionManager.auto_commit_session() as session:
+                work_result = PdfImportService(session).import_pdf_work(
+                    accepted,
+                    title=form["title"],
+                    author=form["author"],
+                    description=form["description"],
+                    tags=form["tags"],
+                    pages_per_chapter=pages_per_chapter,
+                    is_vertical=form["layout"] == "vertical",
+                )
+        except ValueError as e:
+            return _render_pdf_upload(error=str(e), form=form, status=400)
+        except Exception:
+            app.logger.exception("PDFの一括登録に失敗しました")
+            return _render_pdf_upload(
+                error="PDFの一括登録に失敗しました。しばらくしてからもう一度お試しください。",
+                form=form,
+                status=500,
+            )
+
+        work_result.failures = failures + work_result.failures
+        return _render_pdf_upload(form=form, work_result=work_result)
+
+    uploaded = uploaded_files[0]
     if not uploaded.filename.lower().endswith(".pdf"):
         return _render_pdf_upload(
             error="PDFファイル（.pdf）を選択してください。", form=form, status=400
@@ -996,11 +1073,13 @@ def pdf_upload():
     return _render_pdf_upload(form=form, preview=preview)
 
 
-def _render_mhtml_upload(error=None, form=None, result=None, status=200):
+def _render_mhtml_upload(error=None, form=None, result=None, work_result=None, status=200):
     if form is None:
         form = {"title": "", "author": "", "description": "", "tags": ""}
     return (
-        render_template("mhtml_upload.html", error=error, form=form, result=result),
+        render_template(
+            "mhtml_upload.html", error=error, form=form, result=result, work_result=work_result
+        ),
         status,
     )
 
@@ -1017,11 +1096,53 @@ def mhtml_upload():
         "tags": request.form.get("tags", ""),
     }
 
-    uploaded = request.files.get("mhtml_file")
-    if uploaded is None or not uploaded.filename:
+    uploaded_files = [
+        f for f in request.files.getlist("mhtml_file") if f is not None and f.filename
+    ]
+    if not uploaded_files:
         return _render_mhtml_upload(
             error="MHTML / HTMLファイルを選択してください。", form=form, status=400
         )
+
+    # 複数ファイルは同一作品としてまとめて登録する
+    if len(uploaded_files) > 1:
+        accepted_mhtml: list[tuple[bytes, str]] = []
+        mhtml_failures: list[MhtmlWorkFileFailure] = []
+        for uploaded_file in uploaded_files:
+            if uploaded_file.filename.lower().endswith(
+                (".mhtml", ".mht", ".html", ".htm")
+            ):
+                accepted_mhtml.append((uploaded_file.read(), uploaded_file.filename))
+            else:
+                mhtml_failures.append(
+                    MhtmlWorkFileFailure(
+                        filename=uploaded_file.filename,
+                        error="MHTMLファイル（.mhtml / .mht）またはHTMLファイル（.html / .htm）を選択してください。",
+                    )
+                )
+        try:
+            with DBSessionManager.auto_commit_session() as session:
+                mhtml_work_result = MhtmlImportService(session).import_mhtml_work(
+                    accepted_mhtml,
+                    title=form["title"],
+                    author=form["author"],
+                    description=form["description"],
+                    tags=form["tags"],
+                )
+        except ValueError as e:
+            return _render_mhtml_upload(error=str(e), form=form, status=400)
+        except Exception:
+            app.logger.exception("MHTMLの一括登録に失敗しました")
+            return _render_mhtml_upload(
+                error="MHTMLの一括登録に失敗しました。しばらくしてからもう一度お試しください。",
+                form=form,
+                status=500,
+            )
+
+        mhtml_work_result.failures = mhtml_failures + mhtml_work_result.failures
+        return _render_mhtml_upload(form=form, work_result=mhtml_work_result)
+
+    uploaded = uploaded_files[0]
     if not uploaded.filename.lower().endswith((".mhtml", ".mht", ".html", ".htm")):
         return _render_mhtml_upload(
             error="MHTMLファイル（.mhtml / .mht）またはHTMLファイル（.html / .htm）を選択してください。",

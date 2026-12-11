@@ -712,6 +712,26 @@ mark {
     cursor: pointer;
 }
 
+.delete-form {
+    margin-block-end: 1rem;
+}
+
+.delete-button {
+    font: inherit;
+    font-size: 0.9rem;
+    padding: 0.375rem 0.75rem;
+    min-block-size: 40px;
+    border: 1px solid #b3261e;
+    border-radius: 8px;
+    background: var(--surface);
+    color: #b3261e;
+    cursor: pointer;
+}
+
+.delete-button:hover {
+    background: #fce8e6;
+}
+
 .chapter-histories {
     margin-block-start: 1.5rem;
 }

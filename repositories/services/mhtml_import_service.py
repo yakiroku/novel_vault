@@ -14,7 +14,8 @@ from shared.schemas.chapter import Chapter
 from shared.schemas.chapter_content import ChapterContent
 from shared.schemas.novel_metadata import NovelMetadata
 from shared.schemas.novel_summary import NovelSummary
-from util.mhtml_text_extractor import MhtmlTextExtractor
+from util.mhtml_text_extractor import MhtmlExtractResult, MhtmlTextExtractor
+from util.natural_sort import natural_sort_key
 
 
 @dataclass
@@ -25,6 +26,29 @@ class MhtmlImportResult:
     chapter_count: int
     first_chapter_id: int | None
     total_chars: int
+
+
+@dataclass
+class MhtmlWorkFileSuccess:
+    filename: str
+    title: str
+    first_chapter_id: int | None
+    total_chars: int
+
+
+@dataclass
+class MhtmlWorkFileFailure:
+    filename: str
+    error: str
+
+
+@dataclass
+class MhtmlWorkImportResult:
+    novel_id: int | None
+    title: str
+    source_url: str
+    successes: list[MhtmlWorkFileSuccess]
+    failures: list[MhtmlWorkFileFailure]
 
 
 class MhtmlImportService:
@@ -105,4 +129,112 @@ class MhtmlImportService:
             chapter_count=1,
             first_chapter_id=first.id if first is not None else None,
             total_chars=extracted.total_chars,
+        )
+
+    def import_mhtml_work(
+        self,
+        files: list[tuple[bytes, str]],
+        *,
+        title: str | None = None,
+        author: str | None = None,
+        description: str = "",
+        tags: str | list[str] | None = None,
+    ) -> MhtmlWorkImportResult:
+        """
+        複数ファイルを同一作品として登録する（1ファイル＝1章）。
+
+        ファイルはファイル名の自然順に並べ替え、章はその順序で作る。
+        抽出に失敗したファイルは失敗一覧に入れて処理を続ける。
+        作品のタイトル・著者はフォーム指定を優先し、無ければ先頭ファイルから決める。
+        """
+        sorted_files = sorted(files, key=lambda item: natural_sort_key(item[1]))
+        extracted_items: list[tuple[str, bytes, MhtmlExtractResult]] = []
+        failures: list[MhtmlWorkFileFailure] = []
+        for data, filename in sorted_files:
+            try:
+                extracted = self.extractor.extract(data)
+            except ValueError as e:
+                failures.append(MhtmlWorkFileFailure(filename=filename, error=str(e)))
+                continue
+            extracted_items.append((filename, data, extracted))
+
+        if not extracted_items:
+            return MhtmlWorkImportResult(
+                novel_id=None,
+                title=(title or "").strip(),
+                source_url="",
+                successes=[],
+                failures=failures,
+            )
+
+        first_filename, _, first_extracted = extracted_items[0]
+        resolved_title = (
+            (title or "").strip()
+            or first_extracted.title
+            or Path(first_filename).stem
+            or "（無題）"
+        )
+        resolved_author = (author or "").strip() or first_extracted.author
+        tag_list = PdfImportService._normalize_tags(tags)
+
+        # 作品の識別子はタイトル＋著者から作る（同一作品の再登録は更新になる）
+        novel_source_url = (
+            f"mhtmlwork:{hashlib.sha256(f'{resolved_title}\n{resolved_author}'.encode()).hexdigest()[:16]}"
+        )
+        now = datetime.now(LOCAL_TZ)
+
+        novel_service = NovelService(self.session)
+        novel_service.upsert_novel_list(
+            [
+                NovelSummary(
+                    title=resolved_title,
+                    source_url=novel_source_url,
+                    site=Site.LOCAL,
+                )
+            ]
+        )
+        novel = novel_service.update(
+            source_url=novel_source_url,
+            novel_metadata=NovelMetadata(
+                title=resolved_title,
+                author=resolved_author,
+                description=(description or "").strip(),
+                tags=tag_list,
+                last_posted_at=now,
+                completed=False,
+            ),
+        )
+        if novel is None:
+            raise ValueError("小説の登録に失敗しました。")
+
+        chapter_service = ChapterService(self.session)
+        successes: list[MhtmlWorkFileSuccess] = []
+        for filename, data, extracted in extracted_items:
+            file_hash = hashlib.sha256(data).hexdigest()[:16]
+            chapter_source_url = f"{novel_source_url}#file-{file_hash}"
+            chapter_service.upsert(
+                novel_id=novel.id,
+                chapter=Chapter(
+                    title=extracted.title or Path(filename).stem,
+                    source_url=chapter_source_url,
+                    posted_at=now,
+                ),
+                chapter_content=ChapterContent(content=extracted.text),
+            )
+            first = chapter_service.get_chapter_by_source_url(chapter_source_url)
+            successes.append(
+                MhtmlWorkFileSuccess(
+                    filename=filename,
+                    title=extracted.title or Path(filename).stem,
+                    first_chapter_id=first.id if first is not None else None,
+                    total_chars=extracted.total_chars,
+                )
+            )
+
+        return MhtmlWorkImportResult(
+            novel_id=novel.id,
+            title=resolved_title,
+            source_url=novel_source_url,
+            successes=successes,
+            failures=failures,
         )
