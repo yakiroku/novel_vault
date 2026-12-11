@@ -88,6 +88,14 @@ class PixivAuthorSearch(NovelSearchInterface):
                 message = ""
                 if isinstance(error, dict):
                     message = str(error.get("user_message") or error.get("message") or "")
+                if "invalid_grant" in message or "Access Token" in message:
+                    api.auth(refresh_token=api.refresh_token)
+                    response = api.user_novels(user_id, offset=offset)
+                    error = response.get("error") if isinstance(response, dict) else None
+                    if isinstance(error, dict):
+                        message = str(
+                            error.get("user_message") or error.get("message") or ""
+                        )
                 if "rate limit" in message.lower() or "too many" in message.lower():
                     time.sleep(60)
                     response = api.user_novels(user_id, offset=offset)

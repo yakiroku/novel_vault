@@ -182,6 +182,37 @@ def test_foreign_language_novel_metadata_returns_none():
     assert scraper.fetch_novel_metadata() is None
 
 
+class ExpiringAuthAPI(FakePixivAPI):
+    def __init__(self):
+        super().__init__()
+        self.auth_calls = 0
+        self.refresh_token = "fake-refresh-token"
+
+    def auth(self, refresh_token=None):
+        self.auth_calls += 1
+        self.refresh_token = "fake-rotated-refresh-token"
+
+    def novel_detail(self, novel_id):
+        if self.auth_calls == 0:
+            return {
+                "error": {
+                    "user_message": "Error occurred at the OAuth process. invalid_grant"
+                }
+            }
+        return super().novel_detail(novel_id)
+
+
+def test_expired_token_reauths_and_retries():
+    api = ExpiringAuthAPI()
+    scraper = PixivScraper(
+        _novel("https://www.pixiv.net/novel/show.php?id=111"), api=api
+    )
+    metadata = scraper.fetch_novel_metadata()
+    assert metadata is not None
+    assert metadata.title == "合成小説（単編）"
+    assert api.auth_calls == 1
+
+
 def test_missing_novel_returns_none():
     api = FakePixivAPI()
     scraper = PixivScraper(

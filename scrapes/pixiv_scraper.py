@@ -111,6 +111,16 @@ class PixivScraper(NovelScraperInterface):
             time.sleep(self._api_interval_seconds())
         message = _error_message(response)
         if message is not None and (
+            "invalid_grant" in message or "Access Token" in message
+        ):
+            # アクセストークンの期限切れ。再認証して1回だけ再試行する
+            api = self._get_api()
+            api.auth(refresh_token=api.refresh_token)
+            response = func(*args)
+            if self._api_override is None:
+                time.sleep(self._api_interval_seconds())
+            message = _error_message(response)
+        if message is not None and (
             "rate limit" in message.lower() or "too many" in message.lower()
         ):
             time.sleep(60)
