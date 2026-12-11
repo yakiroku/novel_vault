@@ -217,6 +217,30 @@
             </form>
         </nav>
     {% endif %}
+    <dialog id="favorite-add-dialog" aria-labelledby="favorite-add-dialog-title">
+        <h2 id="favorite-add-dialog-title">お気に入りに追加</h2>
+        <p id="favorite-add-novel-title"></p>
+        <p class="hint">選んだタグが既定のタグに加えて付きます。何も選ばなくても登録できます。</p>
+        <div class="favorite-tag-picker">
+            <span class="targets-label" id="favorite-add-keyword-label">入力中のキーワード</span>
+            <ul class="chips" id="favorite-add-keyword-list" aria-labelledby="favorite-add-keyword-label"></ul>
+            <span class="targets-label" id="favorite-add-frequent-label">よく使うキーワード</span>
+            <ul class="chips" id="favorite-add-frequent-list" aria-labelledby="favorite-add-frequent-label"></ul>
+            {% if favorite_tag_suggestions %}
+                <span class="targets-label" id="favorite-add-tags-label">よく使うお気に入りタグ</span>
+                <ul class="chips" id="favorite-add-tags-list" aria-labelledby="favorite-add-tags-label">
+                    {% for tag_name, count in favorite_tag_suggestions %}
+                        <li><button type="button" class="chip fav-tag-pick" data-tag="{{ tag_name }}" aria-pressed="false">{{ tag_name }} ({{ count }})</button></li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+        </div>
+        <div class="dialog-actions">
+            <button type="button" class="dialog-button dialog-confirm" id="favorite-add-confirm">追加する</button>
+            <button type="button" class="dialog-button" id="favorite-add-cancel">キャンセル</button>
+        </div>
+    </dialog>
+
     <dialog id="exclude-dialog" aria-labelledby="exclude-dialog-title">
         <h2 id="exclude-dialog-title">この小説を今後検索しないようにしますか？</h2>
         <p id="exclude-dialog-novel-title"></p>
@@ -355,24 +379,110 @@
             }
         });
         // お気に入りトグル（画面遷移なしでボタンの状態を更新する）
+        // 未登録の場合はタグ選択ダイアログを開き、入力中キーワードを初期選択にする
+        const favoriteAddDialog = document.getElementById("favorite-add-dialog");
+        const favoriteAddNovelTitle = document.getElementById("favorite-add-novel-title");
+        const favoriteAddKeywordList = document.getElementById("favorite-add-keyword-list");
+        const favoriteAddFrequentList = document.getElementById("favorite-add-frequent-list");
+        let pendingFavoriteForm = null;
+        const createPickChip = (label, tag, pressed) => {
+            const item = document.createElement("li");
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "chip fav-tag-pick";
+            chip.dataset.tag = tag;
+            chip.setAttribute("aria-pressed", String(pressed));
+            chip.textContent = label;
+            chip.addEventListener("click", () => {
+                chip.setAttribute("aria-pressed", chip.getAttribute("aria-pressed") !== "true" ? "true" : "false");
+            });
+            item.append(chip);
+            return item;
+        };
+        const submitFavoriteToggle = async (form, tags) => {
+            try {
+                const formData = new FormData(form);
+                if (tags.length) formData.set("tags", tags.join(","));
+                const response = await fetch(form.action, {
+                    method: "POST",
+                    body: formData,
+                    headers: { "X-Requested-With": "XMLHttpRequest" },
+                });
+                if (!response.ok) throw new Error(`favorite toggle failed: ${response.status}`);
+                const data = await response.json();
+                const button = form.querySelector(".favorite-button");
+                button.classList.toggle("favorite-active", data.favorited);
+                button.setAttribute("aria-pressed", data.favorited ? "true" : "false");
+                button.textContent = data.favorited ? "★ お気に入り" : "☆ お気に入り";
+            } catch {
+                alert("お気に入りの更新に失敗しました。");
+            }
+        };
+        const openFavoriteAddDialog = (form, button) => {
+            pendingFavoriteForm = form;
+            favoriteAddNovelTitle.textContent =
+                (button.getAttribute("aria-label") || "").replace(/ をお気に入り$/, "");
+            favoriteAddDialog
+                .querySelectorAll(".fav-tag-pick")
+                .forEach((chip) => chip.setAttribute("aria-pressed", "false"));
+            favoriteAddKeywordList.replaceChildren();
+            const currentTerms = document
+                .getElementById("q")
+                .value.split(/\s+/)
+                .map((term) => term.trim())
+                .filter(Boolean)
+                .slice(0, 4);
+            if (currentTerms.length) {
+                currentTerms.forEach((term) =>
+                    favoriteAddKeywordList.append(createPickChip(term, term, true))
+                );
+            } else {
+                const item = document.createElement("li");
+                item.className = "hint";
+                item.textContent = "キーワードが入力されていません";
+                favoriteAddKeywordList.append(item);
+            }
+            favoriteAddFrequentList.replaceChildren();
+            const frequentKeywords = loadKeywordHistory()
+                .sort((a, b) => b.count - a.count || b.lastUsed - a.lastUsed)
+                .slice(0, 8)
+                .map((entry) => entry.keyword)
+                .filter((keyword) => keyword && !currentTerms.includes(keyword));
+            if (frequentKeywords.length) {
+                frequentKeywords.forEach((keyword) =>
+                    favoriteAddFrequentList.append(createPickChip(keyword, keyword, false))
+                );
+            } else {
+                const item = document.createElement("li");
+                item.className = "hint";
+                item.textContent = "よく使うキーワードはありません";
+                favoriteAddFrequentList.append(item);
+            }
+            favoriteAddDialog.showModal();
+        };
+        document.getElementById("favorite-add-confirm")?.addEventListener("click", async () => {
+            const form = pendingFavoriteForm;
+            pendingFavoriteForm = null;
+            if (!form) return;
+            const tags = [...favoriteAddDialog.querySelectorAll(".fav-tag-pick[aria-pressed='true']")].map(
+                (chip) => chip.dataset.tag
+            );
+            favoriteAddDialog.close();
+            await submitFavoriteToggle(form, tags);
+        });
+        document.getElementById("favorite-add-cancel")?.addEventListener("click", () => {
+            pendingFavoriteForm = null;
+            favoriteAddDialog.close();
+        });
         document.querySelectorAll(".favorite-form").forEach((form) => {
             form.addEventListener("submit", async (event) => {
                 event.preventDefault();
-                try {
-                    const response = await fetch(form.action, {
-                        method: "POST",
-                        body: new FormData(form),
-                        headers: { "X-Requested-With": "XMLHttpRequest" },
-                    });
-                    if (!response.ok) throw new Error(`favorite toggle failed: ${response.status}`);
-                    const data = await response.json();
-                    const button = form.querySelector(".favorite-button");
-                    button.classList.toggle("favorite-active", data.favorited);
-                    button.setAttribute("aria-pressed", data.favorited ? "true" : "false");
-                    button.textContent = data.favorited ? "★ お気に入り" : "☆ お気に入り";
-                } catch {
-                    alert("お気に入りの更新に失敗しました。");
+                const button = form.querySelector(".favorite-button");
+                if (button?.getAttribute("aria-pressed") !== "true") {
+                    openFavoriteAddDialog(form, button);
+                    return;
                 }
+                await submitFavoriteToggle(form, []);
             });
         });
 

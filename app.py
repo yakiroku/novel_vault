@@ -235,6 +235,7 @@ def search():
     history_total = 0
     history_searched = False
     stale_duplicate_ids: list[int] = []
+    favorite_tag_suggestions: list[tuple[str, int]] = []
 
     with DBSessionManager.session() as session:
         results_per_page = _results_per_page(session)
@@ -713,9 +714,15 @@ def search():
                 )
 
         if search_results:
-            _favorite_tags_by_novel = NovelFavoriteService(session).get_tags_by_novel_ids(
+            _favorite_service = NovelFavoriteService(session)
+            _favorite_tags_by_novel = _favorite_service.get_tags_by_novel_ids(
                 {r["novel_id"] for r in search_results}
             )
+            favorite_tag_suggestions = [
+                (name, count)
+                for name, count in _favorite_service.list_tags_with_counts()
+                if name != _favorite_service.query.DEFAULT_TAG_NAME
+            ][:12]
             for _result in search_results:
                 _result["favorite_tags"] = sorted(
                     _favorite_tags_by_novel.get(_result["novel_id"], [])
@@ -747,6 +754,7 @@ def search():
         history_searched=history_searched,
         novel_is_local=novel_is_local,
         match_mode=match_mode,
+        favorite_tag_suggestions=favorite_tag_suggestions,
     )
 
 @app.route("/novel_delete", methods=["POST"])
@@ -900,7 +908,10 @@ def toggle_novel_favorite():
         except ValueError:
             return redirect(request.referrer or "/")
         with DBSessionManager.auto_commit_session() as session:
-            favorited = NovelFavoriteService(session).toggle(novel_id_int)
+            favorited = NovelFavoriteService(session).toggle(
+                novel_id_int,
+                PdfImportService._normalize_tags(request.form.get("tags", "")),
+            )
 
         # Ajax時はJSONを返し、画面遷移なしでボタンの状態を更新できるようにする
         if request.headers.get("X-Requested-With") == "XMLHttpRequest":
