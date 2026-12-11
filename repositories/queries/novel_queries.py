@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import date, datetime
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -65,6 +66,24 @@ class NovelQueries:
         # タグを同期
         self._sync_tags(novel, tags)
         return novel
+
+    def get_duplicate_index_rows(self) -> Sequence[tuple[int, str, str]]:
+        """重複判定用に、削除済みでない全小説（ローカル登録を除く）のID・タイトル・著者を返す"""
+        rows = (
+            self.session.query(NovelModel.id, NovelModel.title, NovelModel.author)
+            .filter(
+                NovelModel.deleted == False,  # noqa: E712
+                NovelModel.site != Site.LOCAL.value,
+            )
+            .all()
+        )
+        return [(row.id, row.title, row.author) for row in rows]
+
+    def set_duplicate_of(self, novel_id: int, duplicate_of_id: int | None) -> None:
+        novel = self.session.get(NovelModel, novel_id)
+        if novel is not None:
+            novel.duplicate_of_id = duplicate_of_id
+            self.session.flush()
 
     def get_nobel_by_source_url(self, source_url: str) -> NovelModel | None:
         return (

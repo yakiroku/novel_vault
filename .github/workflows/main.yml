@@ -69,5 +69,6 @@ jobs:
           NOCTURNE_TAG_SEARCH_URL: ${{ secrets.NOCTURNE_TAG_SEARCH_URL }}
           NOCTURNE_NOVEL_VIEW_URL: ${{ secrets.NOCTURNE_NOVEL_VIEW_URL }}
           KAKUYOMU_TAG_SEARCH_URL: ${{ secrets.KAKUYOMU_TAG_SEARCH_URL }}
+          PIXIV_REFRESH_TOKEN: ${{ secrets.PIXIV_REFRESH_TOKEN }}
         run: |
           python main.py
