@@ -2,7 +2,7 @@ name: run_script
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 3,18 * * *"  # 定期実行
+    - cron: "0 18 * * *"  # 定期実行
 
 # 実行を直列化する
 # 
