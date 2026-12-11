@@ -10,6 +10,7 @@ from shared.schemas.chapter import Chapter
 from shared.schemas.chapter_content import ChapterContent
 from shared.schemas.novel_metadata import NovelMetadata
 from util.env_config_loader import EnvConfigLoader
+from util.text_normalize import has_foreign_language_tag
 
 _SERIES_URL_RE = re.compile(r"/novel/series/(\d+)")
 _NOVEL_URL_RE = re.compile(r"(?:show\.php\?id=|/novel/)(\d+)")
@@ -167,6 +168,9 @@ class PixivScraper(NovelScraperInterface):
     def fetch_novel_metadata(self) -> NovelMetadata | None:
         work = self._load_work()
         if work is None:
+            return None
+        if has_foreign_language_tag(work["tags"]):
+            # 外国語版の作品は収集対象にしない（削除扱いになる）
             return None
         return NovelMetadata(
             title=work["title"],
