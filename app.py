@@ -370,7 +370,7 @@ def search():
             if not novel_id_filter:
                 stale_duplicate_ids = _stale_duplicate_ids(session)
 
-            # タグ絞り込み（複数指定時はすべて含む小説に絞るAND条件）
+            # タグ絞り込み（複数指定時はそのいずれかを含む小説に絞るOR条件）
             tag_novel_subquery = None
             if tag_names_filter:
                 tag_novel_subquery = (
@@ -378,8 +378,6 @@ def search():
                     .join(NovelTagModel, NovelTagModel.novel_id == NovelModel.id)
                     .join(TagModel, TagModel.id == NovelTagModel.tag_id)
                     .filter(TagModel.name.in_(tag_names_filter))
-                    .group_by(NovelModel.id)
-                    .having(func.count(distinct(TagModel.name)) == len(tag_names_filter))
                 )
             # 1. ページネーション用の「総件数」を取得 (count)
             # 巨大なデータを取得しないので、ここは軽量です

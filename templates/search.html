@@ -91,19 +91,14 @@
             </div>
             <label for="tags">タグで絞り込み</label>
             <input type="text" id="tags" name="tags" value="{{ tags }}" aria-describedby="tags-help">
-            <span class="hint" id="tags-help">カンマ区切りで複数指定できます。指定したすべてのタグを含む小説に絞り込みます（未入力の場合は絞り込みなし）。タグ名の「#」付きでも入力できます。</span>
+            <span class="hint" id="tags-help">カンマ区切りで複数指定できます。指定したいずれかのタグを含む小説に絞り込みます（未入力の場合は絞り込みなし）。タグ名の「#」付きでも入力できます。</span>
             <ul class="tag-suggestions" id="tag-suggestions" hidden></ul>
             <div class="popular-tags">
                 <span class="targets-label" id="popular-tags-label">よく使うタグ</span>
                 <ul class="chips" aria-labelledby="popular-tags-label">
                     {% for tag_name in popular_tags %}
-                        {% if tag_name in tag_filter_list %}
-                            {% set merged_tags = tag_filter_list | reject("equalto", tag_name) | join(",") %}
-                        {% else %}
-                            {% set merged_tags = (tag_filter_list + [tag_name]) | join(",") %}
-                        {% endif %}
                         <li>
-                            <a class="chip{% if tag_name in tag_filter_list %} chip-active{% endif %}" href="{{ ("/search?novel_id=" ~ novel_id ~ "&") if novel_id else "?" }}q={{ keyword | urlencode }}&tags={{ merged_tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}&origin={{ origin_filter }}&author={{ author_filter | urlencode }}&favorites={{ 1 if favorites_only else 0 }}">{% if tag_name in tag_filter_list %}<span class="visually-hidden">（選択中）</span>{% endif %}{{ tag_name }}</a>
+                            <button type="button" class="chip popular-tag-chip{% if tag_name in tag_filter_list %} chip-active{% endif %}" data-tag="{{ tag_name }}" aria-pressed="{{ 'true' if tag_name in tag_filter_list else 'false' }}">{% if tag_name in tag_filter_list %}<span class="visually-hidden">（選択中）</span>{% endif %}{{ tag_name }}</button>
                         </li>
                     {% endfor %}
                 </ul>
@@ -400,6 +395,24 @@
                 suggestions.hidden = true;
             }
         });
+        // よく使うタグは検索せずタグ入力欄への追加・解除だけを行う
+        document.querySelectorAll(".popular-tag-chip").forEach((chip) => {
+            chip.addEventListener("click", () => {
+                if (!tagInput) return;
+                const tag = chip.dataset.tag || "";
+                if (!tag) return;
+                const parts = tagInput.value
+                    .split(/[,、]/)
+                    .map((value) => value.trim())
+                    .filter(Boolean);
+                const index = parts.indexOf(tag);
+                if (index >= 0) parts.splice(index, 1);
+                else parts.push(tag);
+                tagInput.value = parts.join(",");
+                chip.classList.toggle("chip-active", index < 0);
+                chip.setAttribute("aria-pressed", String(index < 0));
+            });
+        });
         // お気に入りトグル（画面遷移なしでボタンの状態を更新する）
         // 未登録の場合はタグ選択ダイアログを開き、入力中キーワードを初期選択にする
         const favoriteAddDialog = document.getElementById("favorite-add-dialog");
@@ -597,21 +610,12 @@
             history.sort((a, b) => b.count - a.count || b.lastUsed - a.lastUsed);
             persistKeywordHistory(history.slice(0, MAX_KEYWORD_HISTORY));
         };
-        const buildSearchUrl = (keyword) => {
-            const params = new URLSearchParams();
-            const novelId = document.querySelector('input[name="novel_id"]');
-            if (novelId) params.set("novel_id", novelId.value);
-            params.set("q", keyword);
-            params.set("tags", document.getElementById("tags")?.value || "");
-            document.querySelectorAll('input[name="targets"]:checked').forEach((input) => {
-                params.append("targets", input.value);
-            });
-            params.set("sort", document.getElementById("sort").value);
-            params.set("match", document.getElementById("match-mode")?.value || "and");
-            params.set("author", document.getElementById("author-filter")?.value || "");
-            params.set("origin", document.getElementById("origin-filter")?.value || "all");
-            params.set("favorites", document.getElementById("favorites-only")?.checked ? "1" : "0");
-            return `${location.pathname}?${params.toString()}`;
+        const appendKeywordToInput = (keyword) => {
+            const input = document.getElementById("q");
+            if (!input || !keyword) return;
+            input.value = input.value.trim()
+                ? `${input.value.trimEnd()} ${keyword}`
+                : keyword;
         };
         const renderFrequentKeywords = () => {
             const wrapper = document.getElementById("frequent-keywords");
@@ -624,11 +628,14 @@
             top.forEach((entry) => {
                 const item = document.createElement("li");
                 item.className = "chip-item";
-                const link = document.createElement("a");
+                const link = document.createElement("button");
+                link.type = "button";
                 link.className = "chip";
-                link.href = buildSearchUrl(entry.keyword);
                 link.textContent = entry.keyword;
-                link.addEventListener("click", () => recordKeyword(entry.keyword));
+                link.addEventListener("click", () => {
+                    appendKeywordToInput(entry.keyword);
+                    recordKeyword(entry.keyword);
+                });
                 const remove = document.createElement("button");
                 remove.type = "button";
                 remove.className = "chip-delete";
