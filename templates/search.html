@@ -142,6 +142,9 @@
                             <li><p>{{ paragraph.content }}</p></li>
                         {% endfor %}
                     </ul>
+                    {% if result.paragraph_overflow_count %}
+                        <p class="hint">ほか{{ result.paragraph_overflow_count }}段落にも一致があります。<a href="/chapter/{{ result.id }}">本文で確認する</a></p>
+                    {% endif %}
                     <p class="posted-at">投稿日: {{ result.posted_at }}</p>
                     <footer class="result-actions">
                         <p><a class="chapter-link-button" href="/chapter/{{ result.id }}">保存された本文を読む</a></p>

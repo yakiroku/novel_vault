@@ -203,3 +203,35 @@ def test_favorites_search_and_mode(monkeypatch, db_session):
     assert response.status_code == 200
     assert "合成小説A".encode() in response.data
     assert "合成小説B".encode() not in response.data
+
+
+def test_search_snippets_capped_per_chapter(monkeypatch, db_session):
+    db_session.add_all(
+        [
+            NovelModel(
+                id=1, title="合成小説A", author="著者甲", description="", site="ノクターン",
+                source_url="https://example.com/n1/", last_posted_at=BASE_TIME,
+            ),
+            ChapterModel(
+                id=1, novel_id=1, title="第1話",
+                source_url="https://example.com/n1/1/", posted_at=BASE_TIME,
+            ),
+        ]
+    )
+    for index in range(1, 6):
+        db_session.add(
+            ParagraphModel(
+                chapter_id=1, content=f"銀の鍵・一致箇所{index}番目です。"
+            )
+        )
+    db_session.commit()
+    _use_synthetic_db(monkeypatch, db_session)
+    from app import app
+
+    response = app.test_client().get("/search", query_string={"q": "銀の鍵"})
+
+    assert response.status_code == 200
+    # 先頭3件だけを表示し、残り2件は件数で示す
+    assert "一致箇所3番目".encode() in response.data
+    assert "一致箇所4番目".encode() not in response.data
+    assert "ほか2段落にも一致があります".encode() in response.data
