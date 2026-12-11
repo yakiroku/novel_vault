@@ -229,3 +229,43 @@ def test_mhtml_upload_registers_html_file(monkeypatch, db_session):
     assert response.status_code == 200
     assert "登録が完了しました".encode() in response.data
     assert db_session.query(NovelModel).count() == 1
+
+
+# --- インライン要素で断片化した本文の結合 ---
+
+
+def test_extract_joins_inline_fragments_within_paragraph():
+    html = (
+        "<html><body><article>"
+        "<p>「<span>フー</span>……<span>ッ」</span>です――<b>次の文</b>です。</p>"
+        "</article></body></html>"
+    )
+
+    result = MhtmlTextExtractor().extract(build_mhtml(html))
+
+    assert result.text == "「フー……ッ」です――次の文です。"
+
+
+def test_extract_preserves_paragraph_boundaries_with_nested_blocks():
+    html = (
+        "<html><body><article>"
+        "<div><p>段落1の本文です。</p><p>段落2の本文です。</p></div>"
+        "<p>段落3の本文です。</p>"
+        "</article></body></html>"
+    )
+
+    result = MhtmlTextExtractor().extract(build_mhtml(html))
+
+    assert result.text.splitlines() == ["段落1の本文です。", "", "段落2の本文です。", "", "段落3の本文です。"]
+
+
+def test_extract_br_becomes_space_within_paragraph():
+    html = (
+        "<html><body><article>"
+        "<p>1行目<br>2行目</p><p>次の段落</p>"
+        "</article></body></html>"
+    )
+
+    result = MhtmlTextExtractor().extract(build_mhtml(html))
+
+    assert result.text == "1行目 2行目\n\n次の段落"
