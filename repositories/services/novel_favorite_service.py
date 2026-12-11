@@ -10,12 +10,20 @@ class NovelFavoriteService:
         self.session = session
         self.query = NovelFavoriteQueries(session)
 
-    def toggle(self, novel_id: int) -> bool:
-        """お気に入りの有無を切り替え、切り替え後の状態（登録済みか）を返す"""
+    def toggle(self, novel_id: int, tag_names: list[str] | None = None) -> bool:
+        """お気に入りの有無を切り替え、切り替え後の状態（登録済みか）を返す。
+
+        登録時は既定タグに、指定されたタグ（検索キーワードなど）を加えて付ける。
+        """
         if self.query.is_favorited(novel_id):
             self.query.remove_favorite(novel_id)
             return False
-        self.query.add_default_favorite(novel_id)
+        tags = [self.query.DEFAULT_TAG_NAME]
+        for name in tag_names or []:
+            name = name.strip()
+            if name and name not in tags and len(tags) < 10:
+                tags.append(name)
+        self.query.set_favorite_tags(novel_id, tags)
         return True
 
     def set_tags(self, novel_id: int, tag_names: list[str]) -> None:

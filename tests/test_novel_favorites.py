@@ -55,6 +55,21 @@ def test_toggle_adds_default_tag_and_removes(db_session):
     assert service.get_tags_by_novel_ids([1]) == {}
 
 
+def test_toggle_with_tags_adds_default_and_given_tags(db_session):
+    db_session.add(_novel(1, "小説1"))
+    db_session.commit()
+    service = NovelFavoriteService(db_session)
+
+    assert service.toggle(1, ["銀の鍵", "お気に入り", ""]) is True
+    db_session.commit()
+    assert service.get_tags_by_novel_ids([1]) == {1: {"お気に入り", "銀の鍵"}}
+
+    # 解除時はタグ指定を無視する
+    assert service.toggle(1, ["銀の鍵"]) is False
+    db_session.commit()
+    assert service.get_tags_by_novel_ids([1]) == {}
+
+
 def test_set_tags_replaces_and_dedupes_tags(db_session):
     db_session.add_all([_novel(1, "小説1"), _novel(2, "小説2")])
     db_session.commit()

@@ -136,10 +136,10 @@
             </div>
             {% if all_tag_names %}
                 <div class="favorite-tag-suggestions">
-                    <span class="targets-label">登録済みタグ</span>
+                    <span class="targets-label">よく使うタグ</span>
                     <ul class="chips">
-                        {% for tag_name in all_tag_names %}
-                            <li><button type="button" class="chip fav-tag-suggest" data-tag="{{ tag_name }}">{{ tag_name }}</button></li>
+                        {% for tag_name, count in all_favorite_tags[:12] %}
+                            <li><button type="button" class="chip fav-tag-suggest" data-tag="{{ tag_name }}">{{ tag_name }} ({{ count }})</button></li>
                         {% endfor %}
                     </ul>
                 </div>
