@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ローカル小説管理</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    {% set menu_page = "local_novels" %}
+    {% include "_header.html" %}
+    <h1 class="page-title">ローカル小説管理</h1>
+    <p class="meta">PDF / MHTMLから登録した小説の一覧です。この画面から削除できます。</p>
+
+    <search>
+    <form class="search-form" action="/local_novels" method="get" aria-labelledby="search-heading">
+        <h2 id="search-heading" class="visually-hidden">検索条件</h2>
+        <div class="search-row">
+            <div class="field-grow">
+                <label for="q">キーワード</label>
+                <input type="search" id="q" name="q" placeholder="タイトル・著者を入力" value="{{ keyword }}">
+            </div>
+            <div>
+                <label for="sort">ソート順</label>
+                <select name="sort" id="sort">
+                    <option value="created_desc" {% if sort_order == "created_desc" %}selected{% endif %}>登録が新しい順</option>
+                    <option value="created_asc" {% if sort_order == "created_asc" %}selected{% endif %}>登録が古い順</option>
+                    <option value="updated_desc" {% if sort_order == "updated_desc" %}selected{% endif %}>更新が新しい順</option>
+                    <option value="title_asc" {% if sort_order == "title_asc" %}selected{% endif %}>タイトル順</option>
+                </select>
+            </div>
+            <button class="search-submit" type="submit">検索</button>
+        </div>
+    </form>
+    </search>
+
+    {% if total_results %}
+        <p class="total">全{{ total_results }}件中 {{ page_start }}〜{{ page_end }}件</p>
+        <ul class="favorites-list">
+            {% for novel in results %}
+                <li class="favorite-row" data-result-row>
+                    <h2><a href="/search?novel_id={{ novel.novel_id }}" target="_blank" rel="noopener">{{ novel.title }}<span class="visually-hidden">（新しいタブで開く）</span></a></h2>
+                    <p class="meta">
+                        <span class="tag">{{ novel.format_label }}</span>
+                        著者: {{ novel.author }} ／ 登録: {{ novel.created_at.strftime("%Y-%m-%d") if novel.created_at }} ／ {{ novel.chapter_count }}章
+                    </p>
+                    <div class="favorite-row-actions">
+                        {% if novel.first_chapter_id %}
+                            <p><a class="chapter-link-button" href="/chapter/{{ novel.first_chapter_id }}">最初の章を読む</a></p>
+                        {% endif %}
+                        <form class="delete-form" action="/novel_delete" method="post" data-result-row>
+                            <input type="hidden" name="novel_id" value="{{ novel.novel_id }}">
+                            <button class="delete-button" type="submit">削除</button>
+                        </form>
+                    </div>
+                </li>
+            {% endfor %}
+        </ul>
+    {% elif keyword %}
+        <p class="no-results">該当するローカル小説が見つかりませんでした。</p>
+    {% else %}
+        <p class="search-hint">ローカル小説はまだ登録されていません。<a href="/pdf_upload">PDFの登録</a>／<a href="/mhtml_upload">MHTMLの登録</a>から追加できます。</p>
+    {% endif %}
+
+    {% if total_pages > 1 %}
+        <nav class="pagination" aria-label="ページ送り">
+            <p class="total">全{{ total_results }}件中 {{ page_start }}〜{{ page_end }}件</p>
+            {% if current_page > 1 %}
+                <a class="page-link" href="/local_novels?q={{ keyword | urlencode }}&sort={{ sort_order }}&page={{ current_page - 1 }}">前のページ</a>
+            {% endif %}
+            {% for item in page_numbers %}
+                {% if item is none %}
+                    <span class="ellipsis" aria-hidden="true">…</span>
+                {% elif item == current_page %}
+                    <span class="current" aria-current="page">{{ item }}</span>
+                {% else %}
+                    <a class="page-link" href="/local_novels?q={{ keyword | urlencode }}&sort={{ sort_order }}&page={{ item }}">{{ item }}</a>
+                {% endif %}
+            {% endfor %}
+            {% if current_page < total_pages %}
+                <a class="page-link" href="/local_novels?q={{ keyword | urlencode }}&sort={{ sort_order }}&page={{ current_page + 1 }}">次のページ</a>
+            {% endif %}
+        </nav>
+    {% endif %}
+
+    <script>
+        // ローカル小説の削除（確認してAjaxで削除し行を取り除く）
+        document.querySelectorAll(".delete-form").forEach((form) => {
+            form.addEventListener("submit", async (event) => {
+                event.preventDefault();
+                if (!confirm("この小説と本文・履歴を削除します。元に戻せません。よろしいですか？")) return;
+                try {
+                    const response = await fetch(form.action, {
+                        method: "POST",
+                        body: new FormData(form),
+                        headers: { "X-Requested-With": "XMLHttpRequest" },
+                    });
+                    if (!response.ok) throw new Error(`delete failed: ${response.status}`);
+                    const data = await response.json();
+                    if (data.deleted) {
+                        form.closest("[data-result-row]")?.remove();
+                    } else {
+                        alert("削除できませんでした。");
+                    }
+                } catch {
+                    alert("削除に失敗しました。");
+                }
+            });
+        });
+    </script>
+</body>
+</html>

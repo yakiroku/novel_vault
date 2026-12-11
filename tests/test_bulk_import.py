@@ -1,6 +1,6 @@
 import io
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pymupdf
 
@@ -278,3 +278,57 @@ def test_novel_delete_route_only_deletes_local(monkeypatch, db_session):
     )
     assert refused.get_json()["deleted"] is False
     assert db_session.get(NovelModel, 2) is not None
+
+
+def test_local_novels_page_lists_and_deletes(monkeypatch, db_session):
+    db_session.add_all(
+        [
+            NovelModel(
+                id=1, title="ローカル小説A", author="著者甲", description="", site="ローカル",
+                source_url="pdf:abc", last_posted_at=BASE_TIME, created_at=BASE_TIME,
+            ),
+            NovelModel(
+                id=2, title="ローカル小説B", author="著者乙", description="", site="ローカル",
+                source_url="mhtmlwork:xyz", last_posted_at=BASE_TIME,
+                created_at=BASE_TIME + timedelta(days=1),
+            ),
+            NovelModel(
+                id=3, title="Web小説タイトル", author="著者丙", description="", site="ノクターン",
+                source_url="https://example.com/n3/", last_posted_at=BASE_TIME,
+                created_at=BASE_TIME,
+            ),
+            ChapterModel(id=11, novel_id=1, title="第1話", source_url="pdf:abc#chapter-1", posted_at=BASE_TIME),
+            ChapterModel(id=12, novel_id=2, title="第1話", source_url="mhtmlwork:xyz#file-a", posted_at=BASE_TIME),
+            ChapterModel(id=13, novel_id=2, title="第2話", source_url="mhtmlwork:xyz#file-b", posted_at=BASE_TIME),
+        ]
+    )
+    db_session.commit()
+    _use_synthetic_db(monkeypatch, db_session)
+    from app import app
+
+    client = app.test_client()
+
+    # 一覧にはローカル小説だけが登録形式・章数つきで並ぶ
+    response = client.get("/local_novels")
+    assert response.status_code == 200
+    assert "ローカル小説A".encode() in response.data
+    assert "ローカル小説B".encode() in response.data
+    assert "Web小説タイトル".encode() not in response.data
+    assert "PDF".encode() in response.data
+    assert "MHTML（一括）".encode() in response.data
+    assert "2章".encode() in response.data
+
+    # キーワードで絞り込める
+    filtered = client.get("/local_novels", query_string={"q": "ローカル小説A"})
+    assert "ローカル小説A".encode() in filtered.data
+    assert "ローカル小説B".encode() not in filtered.data
+
+    # 管理画面からの通常POST削除では同じ画面へ戻る
+    deleted = client.post(
+        "/novel_delete",
+        data={"novel_id": "1"},
+        headers={"Referer": "http://localhost/local_novels"},
+    )
+    assert deleted.status_code == 302
+    assert "/local_novels" in deleted.headers["Location"]
+    assert db_session.get(NovelModel, 1) is None

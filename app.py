@@ -74,6 +74,21 @@ def _highlight(text: str, keyword: str) -> Markup | str:
     return Markup("".join(parts))
 
 
+def _local_format_label(source_url: str) -> str:
+    """ローカル小説の登録形式をsource_urlのプレフィックスから表示名にする"""
+    if source_url.startswith("pdfwork:"):
+        return "PDF（一括）"
+    if source_url.startswith("pdf:"):
+        return "PDF"
+    if source_url.startswith("mhtmlwork:"):
+        return "MHTML（一括）"
+    if source_url.startswith("mhtml:"):
+        return "MHTML"
+    if source_url.startswith("html:"):
+        return "HTML"
+    return "ローカル"
+
+
 @app.route("/api/tags")
 def api_tags():
     """タグ候補をJSONで返す（入力中の文字列に一致するタグを利用数順に最大20件）"""
@@ -583,7 +598,103 @@ def delete_local_novel():
         if request.headers.get("X-Requested-With") == "XMLHttpRequest":
             return jsonify({"ok": True, "novel_id": novel_id_int, "deleted": deleted})
 
-    return redirect("/")
+    # 管理画面からの削除後はその画面へ戻し、それ以外（小説専用ページ）はトップへ戻る
+    referrer = request.referrer or "/"
+    return redirect(referrer if "/local_novels" in referrer else "/")
+
+
+@app.route("/local_novels")
+def local_novels():
+    """ローカル小説（PDF/MHTML登録分）の一覧・検索・削除を行う管理画面。"""
+    keyword = request.values.get("q", "").strip()
+    sort_order = request.values.get("sort", "created_desc")
+    if sort_order not in ("created_desc", "created_asc", "title_asc", "updated_desc"):
+        sort_order = "created_desc"
+    page = int(request.values.get("page", 1))
+    per_page = 20
+
+    with DBSessionManager.session() as session:
+        stmt = (
+            select(NovelModel)
+            .where(NovelModel.site == Site.LOCAL.value)
+        )
+        if keyword:
+            like = f"%{keyword}%"
+            stmt = stmt.where(
+                or_(NovelModel.title.like(like), NovelModel.author.like(like))
+            )
+
+        total_results = (
+            session.execute(select(func.count()).select_from(stmt.subquery())).scalar()
+            or 0
+        )
+
+        if sort_order == "created_asc":
+            order_by = (NovelModel.created_at.asc(), NovelModel.id.asc())
+        elif sort_order == "title_asc":
+            order_by = (NovelModel.title.asc(), NovelModel.id.asc())
+        elif sort_order == "updated_desc":
+            order_by = (NovelModel.updated_at.desc(), NovelModel.id.desc())
+        else:
+            order_by = (NovelModel.created_at.desc(), NovelModel.id.desc())
+
+        novels = (
+            session.execute(
+                stmt.order_by(*order_by).limit(per_page).offset((page - 1) * per_page)
+            )
+            .scalars()
+            .all()
+        )
+
+        results = []
+        if novels:
+            novel_ids = [novel.id for novel in novels]
+            chapter_counts = {
+                novel_id: count
+                for novel_id, count in session.execute(
+                    select(ChapterModel.novel_id, func.count(ChapterModel.id))
+                    .filter(ChapterModel.novel_id.in_(novel_ids))
+                    .group_by(ChapterModel.novel_id)
+                ).all()
+            }
+            first_chapter_ids = {
+                novel_id: chapter_id
+                for novel_id, chapter_id in session.execute(
+                    select(ChapterModel.novel_id, func.min(ChapterModel.id))
+                    .filter(ChapterModel.novel_id.in_(novel_ids))
+                    .group_by(ChapterModel.novel_id)
+                ).all()
+            }
+            for novel in novels:
+                results.append(
+                    {
+                        "novel_id": novel.id,
+                        "title": novel.title,
+                        "author": novel.author,
+                        "format_label": _local_format_label(novel.source_url),
+                        "created_at": novel.created_at,
+                        "updated_at": novel.updated_at,
+                        "chapter_count": chapter_counts.get(novel.id, 0),
+                        "first_chapter_id": first_chapter_ids.get(novel.id),
+                    }
+                )
+
+    total_pages = ceil(total_results / per_page) if total_results else 0
+    page_numbers, page_start, page_end = _pagination(
+        page, total_pages, total_results, per_page
+    )
+    return render_template(
+        "local_novels.html",
+        results=results,
+        keyword=keyword,
+        sort_order=sort_order,
+        current_page=page,
+        total_pages=total_pages,
+        total_results=total_results,
+        page_numbers=page_numbers,
+        page_start=page_start,
+        page_end=page_end,
+    )
 
 
 @app.route("/exclude", methods=["POST"])
