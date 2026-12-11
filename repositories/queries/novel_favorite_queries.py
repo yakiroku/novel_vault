@@ -1,7 +1,9 @@
 from datetime import datetime
 
-from sqlalchemy import distinct, func, or_, select
+from sqlalchemy import and_, distinct, func, or_, select
 from sqlalchemy.orm import Session
+
+from util.text_normalize import term_variants
 
 from models.chapter_model import ChapterModel
 from models.novel_favorite_model import NovelFavoriteModel
@@ -145,7 +147,8 @@ class NovelFavoriteQueries:
 
     def list_favorites(
         self,
-        keyword: str,
+        terms: list[str],
+        match_mode: str,
         tag_names: list[str],
         sort_order: str,
         page: int,
@@ -170,34 +173,39 @@ class NovelFavoriteQueries:
                 .having(func.count(distinct(NovelFavoriteTagModel.name)) == len(set(tag_names)))
             )
 
-        if keyword:
-            like = f"%{keyword}%"
-            chapter_title_exists = (
-                select(1)
-                .select_from(ChapterModel)
-                .where(
-                    ChapterModel.novel_id == NovelModel.id,
-                    ChapterModel.title.like(like),
+        if terms:
+            term_conditions = []
+            for term in terms:
+                likes = [f"%{variant}%" for variant in term_variants(term)]
+                chapter_title_exists = (
+                    select(1)
+                    .select_from(ChapterModel)
+                    .where(
+                        ChapterModel.novel_id == NovelModel.id,
+                        or_(*(ChapterModel.title.like(like) for like in likes)),
+                    )
+                    .exists()
                 )
-                .exists()
-            )
-            body_exists = (
-                select(1)
-                .select_from(ParagraphModel)
-                .join(ChapterModel, ParagraphModel.chapter_id == ChapterModel.id)
-                .where(
-                    ChapterModel.novel_id == NovelModel.id,
-                    ParagraphModel.content.like(like),
+                body_exists = (
+                    select(1)
+                    .select_from(ParagraphModel)
+                    .join(ChapterModel, ParagraphModel.chapter_id == ChapterModel.id)
+                    .where(
+                        ChapterModel.novel_id == NovelModel.id,
+                        or_(*(ParagraphModel.content.like(like) for like in likes)),
+                    )
+                    .exists()
                 )
-                .exists()
-            )
+                term_conditions.append(
+                    or_(
+                        *(NovelModel.title.like(like) for like in likes),
+                        *(NovelModel.author.like(like) for like in likes),
+                        chapter_title_exists,
+                        body_exists,
+                    )
+                )
             stmt = stmt.filter(
-                or_(
-                    NovelModel.title.like(like),
-                    NovelModel.author.like(like),
-                    chapter_title_exists,
-                    body_exists,
-                )
+                or_(*term_conditions) if match_mode == "or" else and_(*term_conditions)
             )
 
         total = (

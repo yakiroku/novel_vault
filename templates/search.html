@@ -13,7 +13,7 @@
     {% if novel_id %}
         <p class="novel-filter-chip">
             <span>小説：{{ novel_filter_title or ("ID: " ~ novel_id) }} で絞り込み中</span>
-            <a href="/?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}" aria-label="小説の絞り込みを外す">×</a>
+            <a href="/?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}" aria-label="小説の絞り込みを外す">×</a>
         </p>
         {% if novel_is_local %}
             <form class="delete-form" action="/novel_delete" method="post">
@@ -47,9 +47,16 @@
                     <option value="random" {% if sort_order == "random" %}selected{% endif %}>ランダム</option>
                 </select>
             </div>
+            <div>
+                <label for="match-mode">検索方法</label>
+                <select name="match" id="match-mode">
+                    <option value="and" {% if match_mode == "and" %}selected{% endif %}>すべての語を含む</option>
+                    <option value="or" {% if match_mode == "or" %}selected{% endif %}>いずれかの語を含む</option>
+                </select>
+            </div>
             <button class="search-submit" type="submit">検索</button>
         </div>
-        <span class="hint" id="q-help">チェックした検索対象のいずれかにキーワードが一致する結果を表示します。</span>
+        <span class="hint" id="q-help">空白で区切った複数の語を検索できます（ひらがな・カタカナの表記ゆれにも対応します）。チェックした検索対象から検索します。</span>
 
         <div class="saved-searches" id="saved-searches">
             <span class="targets-label" id="saved-searches-label">よく使う検索</span>
@@ -91,7 +98,7 @@
                             {% set merged_tags = (tag_filter_list + [tag_name]) | join(",") %}
                         {% endif %}
                         <li>
-                            <a class="chip{% if tag_name in tag_filter_list %} chip-active{% endif %}" href="{{ ("/search?novel_id=" ~ novel_id ~ "&") if novel_id else "?" }}q={{ keyword | urlencode }}&tags={{ merged_tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}">{% if tag_name in tag_filter_list %}<span class="visually-hidden">（選択中）</span>{% endif %}{{ tag_name }}</a>
+                            <a class="chip{% if tag_name in tag_filter_list %} chip-active{% endif %}" href="{{ ("/search?novel_id=" ~ novel_id ~ "&") if novel_id else "?" }}q={{ keyword | urlencode }}&tags={{ merged_tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}">{% if tag_name in tag_filter_list %}<span class="visually-hidden">（選択中）</span>{% endif %}{{ tag_name }}</a>
                         </li>
                     {% endfor %}
                 </ul>
@@ -105,7 +112,7 @@
         <div class="result-list">
             {% for result in results %}
                 <article class="result-card" data-novel-id="{{ result.novel_id }}">
-                    <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}" target="_blank" rel="noopener">{{ result.title }}<span class="visually-hidden">（新しいタブで開く）</span></a></h2>
+                    <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}" target="_blank" rel="noopener">{{ result.title }}<span class="visually-hidden">（新しいタブで開く）</span></a></h2>
                     <p class="meta">著者: {{ result.author }}</p>
                     {% if result.tags %}
                         <ul class="tags" aria-label="タグ">
@@ -165,7 +172,7 @@
         </section>
     {% elif keyword %}
         <p class="history-search-link">
-            <a href="{{ ('/search?novel_id=' ~ novel_id ~ '&') if novel_id else '?' }}q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&history=1">旧版にもキーワードが一致するか調べる</a>
+            <a href="{{ ('/search?novel_id=' ~ novel_id ~ '&') if novel_id else '?' }}q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}&history=1">旧版にもキーワードが一致するか調べる</a>
         </p>
     {% endif %}
 
@@ -174,7 +181,7 @@
         <nav class="pagination" aria-label="ページ送り">
             <p class="total">全{{ total_results }}件中 {{ page_start }}〜{{ page_end }}件</p>
             {% if current_page > 1 %}
-                <a class="page-link" href="{{ base_url }}q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&page={{ current_page - 1 }}">前のページ</a>
+                <a class="page-link" href="{{ base_url }}q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}&page={{ current_page - 1 }}">前のページ</a>
             {% endif %}
             {% for item in page_numbers %}
                 {% if item is none %}
@@ -182,11 +189,11 @@
                 {% elif item == current_page %}
                     <span class="current" aria-current="page">{{ item }}</span>
                 {% else %}
-                    <a class="page-link" href="{{ base_url }}q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&page={{ item }}">{{ item }}</a>
+                    <a class="page-link" href="{{ base_url }}q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}&page={{ item }}">{{ item }}</a>
                 {% endif %}
             {% endfor %}
             {% if current_page < total_pages %}
-                <a class="page-link" href="{{ base_url }}q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&page={{ current_page + 1 }}">次のページ</a>
+                <a class="page-link" href="{{ base_url }}q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}&page={{ current_page + 1 }}">次のページ</a>
             {% endif %}
             <form class="page-jump" action="{{ '/search' if novel_id else '/' }}" method="get">
                 {% if novel_id %}
@@ -198,6 +205,7 @@
                     <input type="hidden" name="targets" value="{{ t }}">
                 {% endfor %}
                 <input type="hidden" name="sort" value="{{ sort_order }}">
+                <input type="hidden" name="match" value="{{ match_mode }}">
                 <label for="page-number">ページ</label>
                 <input type="number" id="page-number" name="page" min="1" max="{{ total_pages }}" value="{{ current_page }}" inputmode="numeric">
                 <span>／ {{ total_pages }}</span>
@@ -275,6 +283,7 @@
                 params.append("targets", input.value);
             });
             params.set("sort", document.getElementById("sort").value);
+            params.set("match", document.getElementById("match-mode")?.value || "and");
             const url = `${location.pathname}?${params.toString()}`;
             const saved = loadSavedSearches();
             if (saved.some((preset) => preset.url === url)) return;
@@ -447,6 +456,7 @@
                 params.append("targets", input.value);
             });
             params.set("sort", document.getElementById("sort").value);
+            params.set("match", document.getElementById("match-mode")?.value || "and");
             return `${location.pathname}?${params.toString()}`;
         };
         const renderFrequentKeywords = () => {
