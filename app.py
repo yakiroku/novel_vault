@@ -1230,15 +1230,39 @@ def delete_search_author():
         return _delete_search_target(SearchAuthorService(session))
 
 
+def _extract_pixiv_user_id(text: str) -> int | None:
+    """ユーザーIDとして入力された文字列（URLでも可）から数値IDを取り出す"""
+    text = text.strip()
+    if text.isdigit():
+        return int(text)
+    match = re.search(r"(?:users/|member\.php\?id=|id=)(\d+)", text)
+    return int(match.group(1)) if match else None
+
+
+def _fetch_pixiv_author_name(user_id: int) -> str:
+    """pixiv APIから著者名を取得する（失敗時は空文字を返し、登録自体は継続する）"""
+    try:
+        from pixivpy3 import AppPixivAPI
+
+        from util.env_config_loader import EnvConfigLoader
+
+        api = AppPixivAPI()
+        api.auth(refresh_token=EnvConfigLoader.get_variable("PIXIV_REFRESH_TOKEN"))
+        detail = api.user_detail(user_id)
+        user = detail.get("user") if isinstance(detail, dict) else None
+        return (user or {}).get("name") or ""
+    except Exception:
+        return ""
+
+
 @app.route("/pixiv_authors/create", methods=["POST"])
 def create_pixiv_author():
-    try:
-        user_id = int(request.form.get("user_id", ""))
-    except ValueError:
-        return redirect(request.referrer or "/search_targets")
-    if user_id <= 0:
+    user_id = _extract_pixiv_user_id(request.form.get("user_id", ""))
+    if user_id is None or user_id <= 0:
         return redirect(request.referrer or "/search_targets")
     name = request.form.get("name", "").strip()
+    if not name:
+        name = _fetch_pixiv_author_name(user_id)
     with DBSessionManager.auto_commit_session() as session:
         PixivAuthorService(session).add(user_id, name)
     return redirect(request.referrer or "/search_targets")

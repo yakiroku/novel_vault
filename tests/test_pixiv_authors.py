@@ -110,6 +110,37 @@ def test_author_search_filters_and_dedupes_series(monkeypatch, db_session):
     ]
 
 
+def test_pixiv_author_create_from_url_fetches_name(monkeypatch, db_session):
+    _use_synthetic_db(monkeypatch, db_session)
+    import app as app_module
+
+    monkeypatch.setattr(
+        app_module, "_fetch_pixiv_author_name", lambda user_id: "取得した著者名"
+    )
+    client = app_module.app.test_client()
+
+    created = client.post(
+        "/pixiv_authors/create",
+        data={"user_id": "https://www.pixiv.net/en/users/67890"},
+    )
+    assert created.status_code == 302
+    db_session.commit()
+    author = db_session.query(PixivAuthorModel).filter_by(user_id=67890).one()
+    assert author.name == "取得した著者名"
+
+
+def test_extract_pixiv_user_id_variants():
+    from app import _extract_pixiv_user_id
+
+    assert _extract_pixiv_user_id("12345") == 12345
+    assert _extract_pixiv_user_id("https://www.pixiv.net/users/12345") == 12345
+    assert _extract_pixiv_user_id("https://www.pixiv.net/en/users/12345") == 12345
+    assert (
+        _extract_pixiv_user_id("https://www.pixiv.net/member.php?id=12345") == 12345
+    )
+    assert _extract_pixiv_user_id("not-a-url") is None
+
+
 def test_search_targets_page_pixiv_author_actions(monkeypatch, db_session):
     _use_synthetic_db(monkeypatch, db_session)
     from app import app
