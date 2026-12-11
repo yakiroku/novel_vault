@@ -89,6 +89,21 @@ class PixivTagSearch(NovelSearchInterface):
                 message = ""
                 if isinstance(error, dict):
                     message = str(error.get("user_message") or error.get("message") or "")
+                if "invalid_grant" in message or "Access Token" in message:
+                    api.auth(refresh_token=api.refresh_token)
+                    response = api.search_novel(
+                        tag_name,
+                        search_target="exact_match_for_tags",
+                        sort="date_desc",
+                        offset=offset,
+                        include_translated_tag_results="false",
+                        merge_plain_keyword_results="false",
+                    )
+                    error = response.get("error") if isinstance(response, dict) else None
+                    if isinstance(error, dict):
+                        message = str(
+                            error.get("user_message") or error.get("message") or ""
+                        )
                 if "rate limit" in message.lower() or "too many" in message.lower():
                     time.sleep(60)
                     response = api.search_novel(
