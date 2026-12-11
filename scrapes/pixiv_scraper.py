@@ -136,6 +136,7 @@ class PixivScraper(NovelScraperInterface):
                 "tags": [t.get("name") for t in novel.get("tags") or [] if t.get("name")],
                 "last_posted_at": _parse_datetime(novel.get("create_date")),
                 "completed": False,
+                "x_restrict": novel.get("x_restrict"),
             }
 
         return None
@@ -163,6 +164,8 @@ class PixivScraper(NovelScraperInterface):
             "tags": tags,
             "last_posted_at": last_posted_at,
             "completed": bool(series_detail.get("is_concluded")),
+            # シリーズに区分1の話が1話でもあれば区分1作品として扱う
+            "x_restrict": 1 if any(ep.get("x_restrict") == 1 for ep in episodes) else 0,
         }
 
     def fetch_novel_metadata(self) -> NovelMetadata | None:
@@ -171,6 +174,9 @@ class PixivScraper(NovelScraperInterface):
             return None
         if has_foreign_language_tag(work["tags"]):
             # 外国語版の作品は収集対象にしない（削除扱いになる）
+            return None
+        if work.get("x_restrict") != 1:
+            # 年齢制限は区分1のみを集める（全年齢・区分2は除く）
             return None
         return NovelMetadata(
             title=work["title"],
@@ -191,6 +197,7 @@ class PixivScraper(NovelScraperInterface):
                 posted_at=_parse_datetime(episode.get("create_date")),
             )
             for episode in self._episodes or []
+            if episode.get("x_restrict") == 1
         ]
         chapters.sort(key=lambda c: c.posted_at)
         if not chapters:
