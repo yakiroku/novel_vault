@@ -15,7 +15,7 @@ class SearchTagQueries:
         ).all()
 
     def get_active(self) -> list[SearchTagModel]:
-        """検索対象として使う有効なタグだけを返す"""
+        """有効なタグだけを返す"""
         return (
             self.session.query(SearchTagModel)
             .filter(SearchTagModel.enabled == True)  # noqa: E712

@@ -21,7 +21,7 @@ class PixivAuthorQueries:
         ).all()
 
     def get_active(self) -> list[PixivAuthorModel]:
-        """検索対象として使う有効な著者だけを返す"""
+        """有効な著者だけを返す"""
         return (
             self.session.query(PixivAuthorModel)
             .filter(PixivAuthorModel.enabled == True)  # noqa: E712

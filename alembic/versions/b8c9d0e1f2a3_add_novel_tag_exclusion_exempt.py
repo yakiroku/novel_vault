@@ -4,9 +4,6 @@ Revision ID: b8c9d0e1f2a3
 Revises: fa7b0c1d2e3f
 Create Date: 2026-12-11
 
-現在の本番DBへは `ALTER TABLE novels ADD COLUMN tag_exclusion_exempt BOOLEAN NOT NULL DEFAULT 0`
-で先行適用する運用を想定する（アプリはこのカラムを前提に動作するため、
-マージと前後して速やかに適用すること）。
 """
 
 from typing import Sequence, Union

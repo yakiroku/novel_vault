@@ -15,7 +15,7 @@ class SearchAuthorQueries:
         ).all()
 
     def get_active(self) -> list[SearchAuthorModel]:
-        """検索対象として使う有効な著者だけを返す"""
+        """有効な著者だけを返す"""
         return (
             self.session.query(SearchAuthorModel)
             .filter(SearchAuthorModel.enabled == True)  # noqa: E712

@@ -4,10 +4,6 @@ Revision ID: d4e5f6a7b8c9
 Revises: b8c9d0e1f2a3
 Create Date: 2026-12-11
 
-現在の本番DBへは `ALTER TABLE search_tags ADD COLUMN enabled BOOLEAN NOT NULL DEFAULT 1`
-と `ALTER TABLE search_authors ADD COLUMN enabled BOOLEAN NOT NULL DEFAULT 1`
-で先行適用する運用を想定する（アプリはこのカラムを前提に動作するため、
-マージと前後して速やかに適用すること）。
 """
 
 from typing import Sequence, Union

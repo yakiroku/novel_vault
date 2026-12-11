@@ -4,9 +4,6 @@ Revision ID: b3c4d5e6f7a8
 Revises: a2b3c4d5e6f7
 Create Date: 2026-12-11
 
-現在の本番DBへは `ALTER TABLE search_authors ADD COLUMN backfilled BOOLEAN NOT NULL DEFAULT 0`
-で先行適用する運用を想定する（アプリはこのカラムを前提に動作するため、
-マージと前後して速やかに適用すること）。
 """
 
 from typing import Sequence, Union

@@ -4,9 +4,6 @@ Revision ID: e5f6a7b8c9d0
 Revises: d4e5f6a7b8c9
 Create Date: 2026-12-11
 
-現在の本番DBへは `ALTER TABLE novels ADD COLUMN duplicate_of_id INT NULL`
-で先行適用する運用を想定する（アプリはこのカラムを前提に動作するため、
-マージと前後して速やかに適用すること）。
 """
 
 from typing import Sequence, Union

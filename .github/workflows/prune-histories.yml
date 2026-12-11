@@ -1,8 +1,6 @@
 name: prune-histories
 
-# 章履歴の微修正分を削除する1回限りの手動実行用ワークフロー。
-# 実行を直列化する。
-# concurrencyグループを共有する。
+# 章履歴の微修正分を削除するワークフロー。
 on:
   workflow_dispatch:
     inputs:

@@ -4,8 +4,6 @@ Revision ID: f1a2b3c4d5e6
 Revises: e5f6a7b8c9d0
 Create Date: 2026-12-11
 
-現在の本番DBへは `CREATE TABLE pixiv_authors (...)` で先行適用する運用を想定する
-（アプリはこのテーブルを前提に動作するため、マージと前後して速やかに適用すること）。
 """
 
 from typing import Sequence, Union

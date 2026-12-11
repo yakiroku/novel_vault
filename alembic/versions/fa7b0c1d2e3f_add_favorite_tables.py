@@ -4,9 +4,6 @@ Revision ID: fa7b0c1d2e3f
 Revises: 2be3b30fcb0d
 Create Date: 2026-12-11
 
-現在の本番DBには既に同名テーブルが存在するため、このマイグレーションは
-新規DBの初期構築用。現在のDBでalembicを実行する場合は既存テーブルとの
-重複に注意すること（アプリ自体はマイグレーションなしで動作する）。
 """
 
 from typing import Sequence, Union
