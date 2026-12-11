@@ -25,12 +25,38 @@
         </form>
     </search>
 
+    <section class="excluded-tags-admin">
+        <h2>除外タグ</h2>
+        <p class="meta">タグが部分一致する小説を、自動で除外します。タグを削除しても、除外された小説は自動では復元されません（下の一覧から復元できます）。</p>
+        {% if excluded_tags %}
+            <ul class="excluded-tag-list">
+                {% for tag in excluded_tags %}
+                    <li>
+                        <span class="tag">{{ tag.name }}</span>
+                        <form class="excluded-tag-delete-form" action="/excluded_tags/delete" method="post">
+                            <input type="hidden" name="tag_id" value="{{ tag.id }}">
+                            <button class="favorite-edit-button" type="submit" aria-label="{{ tag.name }}を削除">削除</button>
+                        </form>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="meta">登録されている除外タグはありません。</p>
+        {% endif %}
+        <form class="excluded-tag-add-form" action="/excluded_tags/create" method="post">
+            <label for="new-excluded-tag">除外タグを追加</label>
+            <input type="text" id="new-excluded-tag" name="name" maxlength="255" required>
+            <button class="favorite-edit-button" type="submit">追加</button>
+        </form>
+    </section>
+
     {% if novels %}
         <div class="result-list">
             {% for novel in novels %}
                 <article class="result-card">
                     <h2>{{ novel.title }}</h2>
                     <p class="meta">著者: {{ novel.author }}</p>
+                    <p class="meta">除外理由: {% if excluded_reasons.get(novel.id) %}タグ「{{ excluded_reasons[novel.id] }}」に一致{% else %}タグ一致なし（手動で除外されたか、タグ削除済み）{% endif %}{% if novel.tag_exclusion_exempt %} ／ タグ除外免除中{% endif %}</p>
                     {% if novel.description %}
                         <p>{{ novel.description | truncate(200) }}</p>
                     {% endif %}

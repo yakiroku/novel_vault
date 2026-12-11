@@ -16,6 +16,7 @@ from models.novel_tag_model import NovelTagModel
 from models.paragraph_model import ParagraphModel
 from models.tag_model import TagModel
 from repositories.services.chapter_service import ChapterService
+from repositories.services.excluded_tag_service import ExcludedTagService
 # from repositories.services.novel_favorite_service import NovelFavoriteService
 from repositories.services.novel_favorite_service import NovelFavoriteService
 from repositories.services.novel_service import NovelService
@@ -927,6 +928,16 @@ def excluded_novels():
         novels, total_results = novel_service.search_excluded_novels(
             keyword, RESULTS_PER_PAGE, offset_val
         )
+        excluded_tag_service = ExcludedTagService(session)
+        excluded_tags = excluded_tag_service.get_all()
+        # 各小説について、現在の除外タグに一致する理由（あれば）を求める
+        excluded_reasons: dict[int, str | None] = {}
+        for novel in novels:
+            novel_tag_names = [novel_tag.tag.name for novel_tag in novel.novel_tags]
+            matched = excluded_tag_service.find_matching_tag(
+                novel_tag_names, excluded_tags
+            )
+            excluded_reasons[novel.id] = matched[1] if matched else None
 
     total_pages = ceil(total_results / RESULTS_PER_PAGE)
     page_numbers, page_start, page_end = _pagination(
@@ -942,7 +953,31 @@ def excluded_novels():
         page_start=page_start,
         page_end=page_end,
         total_results=total_results,
+        excluded_tags=excluded_tags,
+        excluded_reasons=excluded_reasons,
     )
+
+
+@app.route("/excluded_tags/create", methods=["POST"])
+def create_excluded_tag():
+    name = request.form.get("name", "").strip()
+    if name:
+        with DBSessionManager.auto_commit_session() as session:
+            ExcludedTagService(session).add(name)
+    return redirect(request.referrer or "/excluded_novels")
+
+
+@app.route("/excluded_tags/delete", methods=["POST"])
+def delete_excluded_tag():
+    tag_id = request.form.get("tag_id")
+    if tag_id is not None:
+        try:
+            tag_id_int = int(tag_id)
+        except ValueError:
+            return redirect(request.referrer or "/excluded_novels")
+        with DBSessionManager.auto_commit_session() as session:
+            ExcludedTagService(session).delete(tag_id_int)
+    return redirect(request.referrer or "/excluded_novels")
 
 # PDFプレビュー用の一時保存（アップロードされたPDFを登録確定まで保持する）
 _PREVIEW_DIR = Path(tempfile.gettempdir()) / "novel_vault_pdf_previews"

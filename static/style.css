@@ -712,6 +712,53 @@ mark {
     cursor: pointer;
 }
 
+.excluded-tags-admin {
+    background: var(--surface);
+    border: 1px solid var(--border-light);
+    border-radius: var(--radius);
+    padding: 1rem 1.25rem;
+    margin-block-end: 1.5rem;
+}
+
+.excluded-tags-admin h2 {
+    margin-block-start: 0;
+}
+
+.excluded-tag-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.excluded-tag-list li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.excluded-tag-delete-form {
+    margin: 0;
+}
+
+.excluded-tag-add-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-block-start: 1rem;
+}
+
+.excluded-tag-add-form input {
+    font: inherit;
+    padding: 0.5rem;
+    border: 1px solid #767676;
+    border-radius: 8px;
+    min-block-size: 40px;
+}
+
 /* アップロード画面のテキスト入力欄（タイトル・著者・タグ）は横幅いっぱいに広げる */
 #title,
 #confirm-title,

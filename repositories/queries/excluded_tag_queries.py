@@ -7,4 +7,28 @@ class ExcludedTagQueries:
         self.session = session
 
     def get_all(self) -> list[ExcludedTagModel]:
-        return self.session.query(ExcludedTagModel).all()
+        return (
+            self.session.query(ExcludedTagModel)
+            .order_by(ExcludedTagModel.created_at.asc(), ExcludedTagModel.id.asc())
+            .all()
+        )
+
+    def get_or_create(self, name: str) -> ExcludedTagModel:
+        tag = (
+            self.session.query(ExcludedTagModel)
+            .filter(ExcludedTagModel.name == name)
+            .one_or_none()
+        )
+        if tag is None:
+            tag = ExcludedTagModel(name=name)
+            self.session.add(tag)
+            self.session.flush()
+        return tag
+
+    def delete(self, tag_id: int) -> bool:
+        tag = self.session.get(ExcludedTagModel, tag_id)
+        if tag is None:
+            return False
+        self.session.delete(tag)
+        self.session.flush()
+        return True

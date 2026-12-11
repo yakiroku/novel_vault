@@ -3,6 +3,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from models.chapter_history_model import ChapterHistoryModel
 from models.chapter_model import ChapterModel
+from models.excluded_tag_model import ExcludedTagModel
 from models.novel_favorite_model import NovelFavoriteModel
 from models.novel_model import NovelModel
 from models.novel_tag_model import NovelTagModel
@@ -110,6 +111,25 @@ class NovelQueries:
         novel = self.session.get(NovelModel, novel_id)
         if novel:
             novel.excluded = False
+            # 除外タグに一致する小説の復元では、再除外されないよう
+            # タグによる自動除外を恒常的に免除する
+            if not novel.tag_exclusion_exempt:
+                novel_tag_names = [
+                    name
+                    for (name,) in self.session.query(TagModel.name)
+                    .join(NovelTagModel, NovelTagModel.tag_id == TagModel.id)
+                    .filter(NovelTagModel.novel_id == novel_id)
+                    .all()
+                ]
+                excluded_names = [
+                    tag.name for tag in self.session.query(ExcludedTagModel).all()
+                ]
+                if any(
+                    excluded_name in tag_name
+                    for excluded_name in excluded_names
+                    for tag_name in novel_tag_names
+                ):
+                    novel.tag_exclusion_exempt = True
 
     def delete_novel(self, novel_id: int) -> None:
         novel = self.session.get(NovelModel, novel_id)
