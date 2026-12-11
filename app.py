@@ -12,6 +12,7 @@ from math import ceil
 from db.db_session_manager import DBSessionManager
 from util.text_normalize import term_variants
 from models import ChapterHistoryModel, ChapterModel
+from models.novel_favorite_model import NovelFavoriteModel
 from models.novel_model import NovelModel
 from models.novel_tag_model import NovelTagModel
 from models.paragraph_model import ParagraphModel
@@ -100,6 +101,22 @@ def _local_format_label(source_url: str) -> str:
     if source_url.startswith("html:"):
         return "HTML"
     return "ローカル"
+
+
+def _extra_novel_filters(origin_filter: str, author_filter: str, favorites_only: bool):
+    """対象範囲・著者名・お気に入りの絞り込み条件を返す"""
+    conditions = []
+    if origin_filter == "local":
+        conditions.append(NovelModel.site == Site.LOCAL.value)
+    elif origin_filter == "web":
+        conditions.append(NovelModel.site != Site.LOCAL.value)
+    if author_filter:
+        conditions.append(NovelModel.author.like(f"%{author_filter}%"))
+    if favorites_only:
+        conditions.append(
+            NovelModel.id.in_(select(NovelFavoriteModel.novel_id))
+        )
+    return conditions
 
 
 def _like_any_variant(column, variants: list[str]):
@@ -212,12 +229,21 @@ def search():
     ]
     if not selected_targets:
         selected_targets = ["body"]
+    # 対象範囲（すべて／Web／ローカル）と著者名・お気に入りの絞り込み
+    origin_filter = request.values.get("origin", "all")
+    if origin_filter not in ("all", "web", "local"):
+        origin_filter = "all"
+    author_filter = request.values.get("author", "").strip()
+    favorites_only = request.values.get("favorites") in ("1", "true", "on")
     if novel_id_filter:
         # 専用ページでは小説タイトル・著者名の対象とタグ絞り込みは使わない
         selected_targets = [
             t for t in selected_targets if t in ("body", "chapter_title")
         ] or ["body"]
         tag_names_filter = []
+        origin_filter = "all"
+        author_filter = ""
+        favorites_only = False
 
     # 複数語の検索（空白区切り、最大4語）と言い回しの結合方法
     match_mode = request.values.get("match", "and")
@@ -373,6 +399,10 @@ def search():
                 count_stmt = count_stmt.filter(NovelModel.id.notin_(stale_duplicate_ids))
             if tag_novel_subquery is not None:
                 count_stmt = count_stmt.filter(NovelModel.id.in_(tag_novel_subquery))
+            for _extra_condition in _extra_novel_filters(
+                origin_filter, author_filter, favorites_only
+            ):
+                count_stmt = count_stmt.filter(_extra_condition)
             
             total_results = session.execute(count_stmt).scalar()
             total_pages = ceil(total_results / results_per_page) # type: ignore
@@ -423,6 +453,10 @@ def search():
                 id_stmt = id_stmt.filter(ChapterModel.novel_id == int(novel_id_filter))
             if stale_duplicate_ids:
                 id_stmt = id_stmt.filter(NovelModel.id.notin_(stale_duplicate_ids))
+            for _extra_condition in _extra_novel_filters(
+                origin_filter, author_filter, favorites_only
+            ):
+                id_stmt = id_stmt.filter(_extra_condition)
             if tag_novel_subquery is not None:
                 id_stmt = id_stmt.filter(NovelModel.id.in_(tag_novel_subquery))
 
@@ -663,6 +697,9 @@ def search():
             ]
             if stale_duplicate_ids:
                 _history_conditions.append(NovelModel.id.notin_(stale_duplicate_ids))
+            _history_conditions.extend(
+                _extra_novel_filters(origin_filter, author_filter, favorites_only)
+            )
             if novel_id_filter:
                 _history_conditions.append(
                     ChapterModel.novel_id == int(novel_id_filter)
@@ -755,6 +792,9 @@ def search():
         novel_is_local=novel_is_local,
         match_mode=match_mode,
         favorite_tag_suggestions=favorite_tag_suggestions,
+        origin_filter=origin_filter,
+        author_filter=author_filter,
+        favorites_only=favorites_only,
     )
 
 @app.route("/novel_delete", methods=["POST"])
