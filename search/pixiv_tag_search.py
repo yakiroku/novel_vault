@@ -18,7 +18,7 @@ class PixivTagSearch(NovelSearchInterface):
     """pixivの小説を、収集タグ（有効なもの）で検索して一覧を取得する"""
 
     # 1タグあたりの取得ページ数（1ページ30件）。過剰な取得を避けるための上限
-    MAX_PAGES: int = 1
+    MAX_PAGES: int = 3
 
     def __init__(self, api: Any = None):
         self._api_override = api
@@ -55,7 +55,7 @@ class PixivTagSearch(NovelSearchInterface):
             # 外国語版の作品が検索結果に混ざるのを抑える
             response = api.search_novel(
                 tag_name,
-                search_target="partial_match_for_tags",
+                search_target="exact_match_for_tags",
                 sort="date_desc",
                 offset=offset,
                 include_translated_tag_results="false",
@@ -70,7 +70,7 @@ class PixivTagSearch(NovelSearchInterface):
                     time.sleep(60)
                     response = api.search_novel(
                         tag_name,
-                        search_target="partial_match_for_tags",
+                        search_target="exact_match_for_tags",
                         sort="date_desc",
                         offset=offset,
                         include_translated_tag_results="false",
