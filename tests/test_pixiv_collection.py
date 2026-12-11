@@ -54,6 +54,7 @@ class FakePixivAPI:
             "user": {"id": 9, "name": "合成著者", "account": "synthetic"},
             "tags": [{"name": "区分1"}, {"name": "合成"}],
             "series": None,
+            "x_restrict": 1,
         }
         self.series_novels = [
             {
@@ -61,12 +62,14 @@ class FakePixivAPI:
                 "title": "第2話",
                 "create_date": "2026-11-20T10:00:00+09:00",
                 "tags": [{"name": "区分1"}, {"name": "シリーズ合成"}],
+                "x_restrict": 1,
             },
             {
                 "id": 202,
                 "title": "第1話",
                 "create_date": "2026-11-10T10:00:00+09:00",
                 "tags": [{"name": "区分1"}, {"name": "合成"}],
+                "x_restrict": 1,
             },
         ]
 
@@ -148,6 +151,28 @@ def test_empty_chapter_content_raises():
         scraper.fetch_chapter_content("https://www.pixiv.net/novel/show.php?id=111")
 
 
+def test_non_r18_novel_metadata_returns_none():
+    api = FakePixivAPI()
+    api.detail["x_restrict"] = 0
+    scraper = PixivScraper(
+        _novel("https://www.pixiv.net/novel/show.php?id=111"), api=api
+    )
+    assert scraper.fetch_novel_metadata() is None
+
+
+def test_series_chapter_list_only_r18_episodes():
+    api = FakePixivAPI()
+    api.detail["series"] = {"id": 777, "title": "合成シリーズ"}
+    api.series_novels[0]["x_restrict"] = 0
+    scraper = PixivScraper(
+        _novel("https://www.pixiv.net/novel/show.php?id=202"), api=api
+    )
+    metadata = scraper.fetch_novel_metadata()
+    assert metadata is not None
+    chapters = scraper.fetch_chapter_list(metadata)
+    assert [c.title for c in chapters] == ["第1話"]
+
+
 def test_foreign_language_novel_metadata_returns_none():
     api = FakePixivAPI()
     api.detail["tags"] = [{"name": "区分1"}, {"name": "中文"}]
@@ -174,28 +199,48 @@ class FakeSearchAPI:
                         "id": 301,
                         "title": "単編A",
                         "series": None,
+                        "x_restrict": 1,
                     },
                     {
                         "id": 302,
                         "title": "第1話",
                         "series": {"id": 888, "title": "シリーズA"},
+                        "x_restrict": 1,
                     },
                     {
                         "id": 303,
                         "title": "第2話",
                         "series": {"id": 888, "title": "シリーズA"},
+                        "x_restrict": 1,
                     },
                     {
                         "id": 305,
                         "title": "中国語の小説",
                         "series": None,
+                        "x_restrict": 1,
                         "tags": [{"name": "中文/原创"}],
+                    },
+                    {
+                        "id": 306,
+                        "title": "全年齢の小説",
+                        "series": None,
+                        "x_restrict": 0,
+                        "tags": [{"name": "合成"}],
+                    },
+                    {
+                        "id": 307,
+                        "title": "区分2の小説",
+                        "series": None,
+                        "x_restrict": 2,
+                        "tags": [{"name": "合成"}],
                     },
                 ],
                 "next_url": "https://app-api.pixiv.net/v1/search/novel?offset=30",
             },
             "30": {
-                "novels": [{"id": 304, "title": "単編B", "series": None}],
+                "novels": [
+                    {"id": 304, "title": "単編B", "series": None, "x_restrict": 1}
+                ],
                 "next_url": None,
             },
         }

@@ -90,6 +90,9 @@ class PixivTagSearch(NovelSearchInterface):
                 ]
                 if has_foreign_language_tag(tag_names):
                     continue
+                # 年齢制限は区分1のみを集める（全年齢・区分2は除く）
+                if novel.get("x_restrict") != 1:
+                    continue
                 series = novel.get("series")
                 if series:
                     # シリーズ作品はシリーズ単位で1つの小説として登録する
