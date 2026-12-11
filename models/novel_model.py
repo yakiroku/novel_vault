@@ -25,6 +25,10 @@ class NovelModel(Base):
     site: Mapped[str] = mapped_column(Text, nullable=False)
     source_url: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
     last_posted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # 最後に更新チェックをした日時（未チェックの場合はNone）
+    last_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(LOCAL_TZ), nullable=False
     )

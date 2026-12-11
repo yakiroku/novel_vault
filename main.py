@@ -1,4 +1,6 @@
 import logging
+from datetime import datetime
+
 from dotenv import load_dotenv
 
 from db.db_session_manager import DBSessionManager
@@ -145,6 +147,9 @@ def main():
                     )
 
                 if novel.last_posted_at.astimezone(LOCAL_TZ) >= novel_metadata.last_posted_at:
+                    # 更新なしを確認できた時点でチェック済みとして記録する
+                    novel.last_checked_at = datetime.now(LOCAL_TZ)
+                    session.commit()
                     logger.info(
                         f"({novel_index}/{len(novel_list)}) {novel.title}は未更新のためスキップします。"
                     )
@@ -197,6 +202,7 @@ def main():
                     logger.info(
                         f"({novel_index}/{len(novel_list)}):({chapter_index}/{len(chapter_list)}) {chapter.title} をデータベースにアップサートしました。"
                     )
+                novel.last_checked_at = datetime.now(LOCAL_TZ)
                 session.commit()
             except Exception:
                 session.rollback()

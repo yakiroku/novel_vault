@@ -34,50 +34,81 @@ def _novel(id_, days_ago: int | None = None, *, today=FIXED_TODAY, epoch=False, 
 # --- 更新チェックの間引き判定 ---
 
 
-def test_due_placeholder_is_always_checked():
+def _checked(days_ago_checked, today=FIXED_TODAY):
+    base = datetime.combine(
+        today - timedelta(days=days_ago_checked), datetime.min.time()
+    ).replace(hour=12)
+    return LOCAL_TZ.localize(base)
+
+
+def test_due_unchecked_is_always_checked():
     assert NovelQueries._is_due_for_check(_novel(1, epoch=True), FIXED_TODAY)
+    assert NovelQueries._is_due_for_check(_novel(1, days_ago=2), FIXED_TODAY)
 
 
-def test_due_within_30_days_is_always_checked():
-    assert NovelQueries._is_due_for_check(_novel(1, days_ago=30), FIXED_TODAY)
+def test_due_checked_today_is_not_due():
+    novel = _novel(1, days_ago=2, last_checked_at=_checked(0))
+    assert not NovelQueries._is_due_for_check(novel, FIXED_TODAY)
 
 
-def test_due_31_to_90_days_uses_3day_rotation():
-    matching = FIXED_TODAY.toordinal() % 3
-    assert NovelQueries._is_due_for_check(_novel(matching, days_ago=60), FIXED_TODAY)
-    assert not NovelQueries._is_due_for_check(_novel(matching + 1, days_ago=60), FIXED_TODAY)
+def test_due_interval_by_posted_age():
+    # 3日以内に投稿: 間隔1日
+    assert NovelQueries._is_due_for_check(
+        _novel(1, days_ago=2, last_checked_at=_checked(1)), FIXED_TODAY
+    )
+    # 4〜7日: 間隔2日
+    assert not NovelQueries._is_due_for_check(
+        _novel(1, days_ago=5, last_checked_at=_checked(1)), FIXED_TODAY
+    )
+    assert NovelQueries._is_due_for_check(
+        _novel(1, days_ago=5, last_checked_at=_checked(2)), FIXED_TODAY
+    )
+    # 8〜90日: 間隔3日
+    assert not NovelQueries._is_due_for_check(
+        _novel(1, days_ago=20, last_checked_at=_checked(2)), FIXED_TODAY
+    )
+    assert NovelQueries._is_due_for_check(
+        _novel(1, days_ago=20, last_checked_at=_checked(3)), FIXED_TODAY
+    )
+    assert NovelQueries._is_due_for_check(
+        _novel(1, days_ago=60, last_checked_at=_checked(3)), FIXED_TODAY
+    )
+    # 91〜365日: 間隔7日
+    assert not NovelQueries._is_due_for_check(
+        _novel(1, days_ago=200, last_checked_at=_checked(6)), FIXED_TODAY
+    )
+    assert NovelQueries._is_due_for_check(
+        _novel(1, days_ago=200, last_checked_at=_checked(7)), FIXED_TODAY
+    )
+    # 366日以上: 間隔30日
+    assert not NovelQueries._is_due_for_check(
+        _novel(1, days_ago=500, last_checked_at=_checked(29)), FIXED_TODAY
+    )
+    assert NovelQueries._is_due_for_check(
+        _novel(1, days_ago=500, last_checked_at=_checked(30)), FIXED_TODAY
+    )
 
 
-def test_due_91_to_365_days_uses_weekly_rotation():
-    matching = FIXED_TODAY.toordinal() % 7
-    assert NovelQueries._is_due_for_check(_novel(matching, days_ago=200), FIXED_TODAY)
-    assert not NovelQueries._is_due_for_check(_novel(matching + 1, days_ago=200), FIXED_TODAY)
-
-
-def test_due_over_365_days_uses_monthly_rotation():
-    matching = FIXED_TODAY.toordinal() % 30
-    assert NovelQueries._is_due_for_check(_novel(matching, days_ago=500), FIXED_TODAY)
-    assert not NovelQueries._is_due_for_check(_novel(matching + 1, days_ago=500), FIXED_TODAY)
-
-
-def test_get_check_novel_list_filters(db_session):
+def test_get_check_novel_list_filters_and_order(db_session):
     today = datetime.now(LOCAL_TZ).date()
-    matching_monthly = today.toordinal() % 30
     novels = [
-        _novel(201, days_ago=10, today=today),  # 直近投稿 → 対象
-        _novel(matching_monthly, days_ago=500, today=today),  # 間引きの回転日に一致 → 対象
-        _novel(matching_monthly + 100, days_ago=500, today=today),  # 回転日に不一致 → 対象外
-        _novel(202, epoch=True, today=today),  # 仮登録 → 対象
-        _novel(203, days_ago=1, today=today, site=Site.KAKUYOMU.value),  # カクヨム → 対象外
-        _novel(204, days_ago=1, today=today, completed=True),  # 完結 → 対象外
-        _novel(205, days_ago=1, today=today, excluded=True),  # 除外 → 対象外
-        _novel(206, days_ago=1, today=today, deleted=True),  # 削除 → 対象外
+        _novel(201, days_ago=10, today=today, last_checked_at=_checked(3, today)),  # 間隔3日を経過 → 対象
+        _novel(202, days_ago=10, today=today, last_checked_at=_checked(0, today)),  # 今日チェック済み → 対象外
+        _novel(203, epoch=True, today=today),  # 仮登録・未チェック → 対象（先頭）
+        _novel(204, days_ago=500, today=today, last_checked_at=_checked(30, today)),  # 間隔30日を経過 → 対象
+        _novel(205, days_ago=1, today=today, site=Site.KAKUYOMU.value),  # カクヨム → 対象外
+        _novel(206, days_ago=1, today=today, completed=True),  # 完結 → 対象外
+        _novel(207, days_ago=1, today=today, excluded=True),  # 除外 → 対象外
+        _novel(208, days_ago=1, today=today, deleted=True),  # 削除 → 対象外
     ]
     db_session.add_all(novels)
     db_session.commit()
 
-    ids = {novel.id for novel in NovelQueries(db_session).get_check_novel_list()}
-    assert ids == {201, matching_monthly, 202}
+    ordered_ids = [
+        novel.id for novel in NovelQueries(db_session).get_check_novel_list()
+    ]
+    # 未チェックが先頭で、次に最終チェックが古い順
+    assert ordered_ids == [203, 204, 201]
 
 
 # --- タグ同期 ---

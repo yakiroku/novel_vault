@@ -100,26 +100,40 @@ class NovelQueries:
                 NovelModel.site != Site.KAKUYOMU.value,  # カクヨムは更新対象外（検索結果には残る）
                 NovelModel.site != Site.LOCAL.value,  # ローカル（PDF登録）は更新対象外
             )
-            .order_by(NovelModel.last_posted_at.desc())
+            # 未チェック・古くチェックした順に処理することで、後回しを防ぐ
+            .order_by(NovelModel.last_checked_at.asc(), NovelModel.last_posted_at.desc())
             .all()
         )
         today = datetime.now(LOCAL_TZ).date()
         return [novel for novel in novels if self._is_due_for_check(novel, today)]
 
     @staticmethod
-    def _is_due_for_check(novel: NovelModel, today: date) -> bool:
-        """最終投稿からの経過期間に応じてチェック頻度を間引く（仮登録は毎回対象）"""
-        last_posted_date = novel.last_posted_at.astimezone(LOCAL_TZ).date()
+    def _check_interval_days(last_posted_date: date, today: date) -> int:
+        """最終投稿からの経過期間に応じたチェック間隔（日数）"""
         if last_posted_date.year < 2000:
-            return True
+            return 1
         age_days = (today - last_posted_date).days
-        if age_days <= 30:
-            return True
+        if age_days <= 3:
+            return 1
+        if age_days <= 7:
+            return 2
         if age_days <= 90:
-            return today.toordinal() % 3 == novel.id % 3
+            return 3
         if age_days <= 365:
-            return today.toordinal() % 7 == novel.id % 7
-        return today.toordinal() % 30 == novel.id % 30
+            return 7
+        return 30
+
+    @staticmethod
+    def _is_due_for_check(novel: NovelModel, today: date) -> bool:
+        """最終チェックからの経過日数が間隔以上であればチェック対象とする"""
+        if novel.last_checked_at is None:
+            return True
+        last_checked_date = novel.last_checked_at.astimezone(LOCAL_TZ).date()
+        elapsed_days = (today - last_checked_date).days
+        last_posted_date = novel.last_posted_at.astimezone(LOCAL_TZ).date()
+        return elapsed_days >= NovelQueries._check_interval_days(
+            last_posted_date, today
+        )
 
     def exclude_novel(self, novel_id: int) -> None:
         novel = self.session.get(NovelModel, novel_id)
