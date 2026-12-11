@@ -476,3 +476,44 @@ def test_upload_pages_render_suggestions(monkeypatch, db_session):
         assert "既存著者".encode() in response.data
         assert "既存タグ".encode() in response.data
         assert "追加先の作品".encode() in response.data
+
+
+def test_pdf_work_chapters_have_increasing_posted_at(db_session):
+    ep1 = _pdf_bytes("Episode one body text.", title="Episode 1")
+    ep2 = _pdf_bytes("Episode two body text.", title="Episode 2")
+
+    result = PdfImportService(db_session).import_pdf_work(
+        [(ep1, "第1話.pdf"), (ep2, "第2話.pdf")],
+        title="まとめ作品",
+        pages_per_chapter=10,
+    )
+    db_session.commit()
+
+    chapters = (
+        db_session.query(ChapterModel)
+        .filter_by(novel_id=result.novel_id)
+        .order_by(ChapterModel.id.asc())
+        .all()
+    )
+    assert len(chapters) == 2
+    assert chapters[0].posted_at < chapters[1].posted_at
+
+
+def test_mhtml_work_chapters_have_increasing_posted_at(db_session):
+    result = MhtmlImportService(db_session).import_mhtml_work(
+        [
+            (_html_bytes("第1話", "Episode one body."), "ep1.html"),
+            (_html_bytes("第2話", "Episode two body."), "ep2.html"),
+        ],
+        title="まとめ作品",
+    )
+    db_session.commit()
+
+    chapters = (
+        db_session.query(ChapterModel)
+        .filter_by(novel_id=result.novel_id)
+        .order_by(ChapterModel.id.asc())
+        .all()
+    )
+    assert len(chapters) == 2
+    assert chapters[0].posted_at < chapters[1].posted_at

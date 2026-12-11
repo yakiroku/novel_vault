@@ -1,7 +1,7 @@
 import hashlib
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -127,7 +127,8 @@ class PdfImportService:
                 chapter=Chapter(
                     title=f"Chapter {chapter_number}（p.{start + 1}〜{end}）",
                     source_url=chapter_source_url,
-                    posted_at=now,
+                    # 全章が同じ日時にならないよう、登録順に1秒ずつずらす
+                    posted_at=now + timedelta(seconds=chapter_number - 1),
                 ),
                 chapter_content=ChapterContent(content=content),
             )
@@ -223,6 +224,7 @@ class PdfImportService:
 
         chapter_service = ChapterService(self.session)
         successes: list[PdfWorkFileSuccess] = []
+        chapter_sequence = 0
         for filename, pdf_bytes, extracted in extracted_items:
             file_title = extracted.title or Path(filename).stem
             file_hash = hashlib.sha256(pdf_bytes).hexdigest()[:16]
@@ -240,10 +242,11 @@ class PdfImportService:
                     chapter=Chapter(
                         title=chapter_title,
                         source_url=chapter_source_url,
-                        posted_at=now,
+                        posted_at=now + timedelta(seconds=chapter_sequence),
                     ),
                     chapter_content=ChapterContent(content=content),
                 )
+                chapter_sequence += 1
                 if first_chapter_id is None:
                     first = chapter_service.get_chapter_by_source_url(chapter_source_url)
                     first_chapter_id = first.id if first is not None else None
@@ -325,6 +328,7 @@ class PdfImportService:
 
         chapter_service = ChapterService(self.session)
         successes: list[PdfWorkFileSuccess] = []
+        chapter_sequence = 0
         for filename, pdf_bytes, extracted in extracted_items:
             file_title = extracted.title or Path(filename).stem
             file_hash = hashlib.sha256(pdf_bytes).hexdigest()[:16]
@@ -342,10 +346,11 @@ class PdfImportService:
                     chapter=Chapter(
                         title=chapter_title,
                         source_url=chapter_source_url,
-                        posted_at=now,
+                        posted_at=now + timedelta(seconds=chapter_sequence),
                     ),
                     chapter_content=ChapterContent(content=content),
                 )
+                chapter_sequence += 1
                 if first_chapter_id is None:
                     first = chapter_service.get_chapter_by_source_url(chapter_source_url)
                     first_chapter_id = first.id if first is not None else None
