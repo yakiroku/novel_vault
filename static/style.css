@@ -334,17 +334,31 @@ pre {
     inline-size: 100%;
 }
 
-.search-form fieldset {
+.search-form .advanced-search {
     border: 1px solid var(--border-light);
     border-radius: 8px;
     margin: 1rem 0 0;
     padding: 0.75rem 1rem 1rem;
 }
 
-.search-form legend {
+.search-form .advanced-search > summary,
+.search-form .saved-search-details > summary {
     font-weight: 600;
     font-size: 0.95rem;
-    padding-inline: 0.25rem;
+    cursor: pointer;
+    padding-block: 0.25rem;
+}
+
+.search-form .advanced-search .targets {
+    margin-block-start: 0.75rem;
+}
+
+.search-form .saved-search-details {
+    margin-block-start: 1rem;
+}
+
+.search-form .saved-search-details .saved-searches {
+    margin-block-start: 0.5rem;
 }
 
 .targets {

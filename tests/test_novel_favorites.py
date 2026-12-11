@@ -88,12 +88,12 @@ def test_list_favorites_keyword_body_tag_filter_and_sort(db_session):
     db_session.commit()
 
     # 本文キーワードで1件だけ引ける
-    results, total = service.list_favorites("秘密の言葉XYZ", [], "fav_desc", 1, 20)
+    results, total = service.list_favorites(["秘密の言葉XYZ"], "and", [], "fav_desc", 1, 20)
     assert total == 1
     assert [r["novel_id"] for r in results] == [1]
 
     # お気に入りタグで絞り込める
-    results, total = service.list_favorites("", ["あとで読む"], "fav_desc", 1, 20)
+    results, total = service.list_favorites([], "and", ["あとで読む"], "fav_desc", 1, 20)
     assert [r["novel_id"] for r in results] == [1]
 
     # 登録日時をずらしてソート順を確認する
@@ -106,8 +106,8 @@ def test_list_favorites_keyword_body_tag_filter_and_sort(db_session):
     rows[1].created_at = BASE_TIME + timedelta(days=1)
     db_session.commit()
 
-    asc_results, _ = service.list_favorites("", [], "fav_asc", 1, 20)
-    desc_results, _ = service.list_favorites("", [], "fav_desc", 1, 20)
+    asc_results, _ = service.list_favorites([], "and", [], "fav_asc", 1, 20)
+    desc_results, _ = service.list_favorites([], "and", [], "fav_desc", 1, 20)
     assert [r["novel_id"] for r in asc_results] == [1, 2]
     assert [r["novel_id"] for r in desc_results] == [2, 1]
 

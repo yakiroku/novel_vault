@@ -33,7 +33,8 @@ class NovelFavoriteService:
 
     def list_favorites(
         self,
-        keyword: str,
+        terms: list[str],
+        match_mode: str,
         tag_names: list[str],
         sort_order: str,
         page: int,
@@ -41,7 +42,7 @@ class NovelFavoriteService:
     ) -> tuple[list[dict], int]:
         """お気に入り一覧用の表示データと総件数を返す"""
         rows, total = self.query.list_favorites(
-            keyword, tag_names, sort_order, page, per_page
+            terms, match_mode, tag_names, sort_order, page, per_page
         )
         novel_ids = [novel.id for novel, _ in rows]
         favorite_tags = self.query.get_tags_by_novel_ids(novel_ids)

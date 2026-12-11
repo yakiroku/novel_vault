@@ -7,9 +7,10 @@ from pathlib import Path
 from typing import Any
 from flask import Flask, jsonify, redirect, request, render_template
 from markupsafe import Markup, escape
-from sqlalchemy import distinct, func, or_, select, union, desc, asc
+from sqlalchemy import and_, case, distinct, func, or_, select, union, desc, asc
 from math import ceil
 from db.db_session_manager import DBSessionManager
+from util.text_normalize import term_variants
 from models import ChapterHistoryModel, ChapterModel
 from models.novel_model import NovelModel
 from models.novel_tag_model import NovelTagModel
@@ -60,11 +61,17 @@ def _pagination(current_page: int, total_pages: int, total_results: int, per_pag
     return page_numbers, page_start, page_end
 
 
-def _highlight(text: str, keyword: str) -> Markup | str:
+def _highlight(text: str, keyword: str | list[str]) -> Markup | str:
     """検索キーワードに一致する部分を <mark> で囲む（全体をエスケープしてから囲む）"""
-    if not keyword:
+    keywords = [keyword] if isinstance(keyword, str) else list(keyword)
+    keywords = [k for k in keywords if k]
+    if not keywords:
         return text
-    pattern = re.compile(re.escape(keyword), re.IGNORECASE)
+    # 長い表記から優先的に囲むよう、語は長さの降順で並べる
+    keywords.sort(key=len, reverse=True)
+    pattern = re.compile(
+        "|".join(re.escape(k) for k in keywords), re.IGNORECASE
+    )
     parts: list[str] = []
     last = 0
     for match in pattern.finditer(text):
@@ -88,6 +95,33 @@ def _local_format_label(source_url: str) -> str:
     if source_url.startswith("html:"):
         return "HTML"
     return "ローカル"
+
+
+def _like_any_variant(column, variants: list[str]):
+    """カラムが候補のいずれかの表記を含むことを示す条件を作る"""
+    return or_(*(column.like(f"%{variant}%") for variant in variants))
+
+
+def _combine_term_conditions(conditions: list, match_mode: str):
+    """語ごとの条件をAND（すべて含む）／OR（いずれかを含む）で結合する"""
+    if match_mode == "or":
+        return or_(*conditions)
+    return and_(*conditions)
+
+
+def _find_first_variant(text: str, variants: list[str]) -> tuple[int, int]:
+    """テキスト中に最初に現れる表記の位置と長さを返す（無ければ -1, 0）"""
+    lowered = text.lower()
+    best_idx = -1
+    best_len = 0
+    for variant in variants:
+        idx = lowered.find(variant.lower())
+        if idx != -1 and (
+            best_idx == -1 or idx < best_idx or (idx == best_idx and len(variant) > best_len)
+        ):
+            best_idx = idx
+            best_len = len(variant)
+    return best_idx, best_len
 
 
 @app.route("/api/tags")
@@ -136,6 +170,13 @@ def search():
         ] or ["body"]
         tag_names_filter = []
 
+    # 複数語の検索（空白区切り、最大4語）と言い回しの結合方法
+    match_mode = request.values.get("match", "and")
+    if match_mode not in ("and", "or"):
+        match_mode = "and"
+    search_terms = keyword.split()[:4]
+    search_term_variants = [term_variants(term) for term in search_terms]
+
     search_results = []
     total_pages = 0
     total_results = 0
@@ -176,24 +217,69 @@ def search():
             # 選択された項目ごとに別々に求めてUNIONする
             match_subqueries = []
             if "body" in selected_targets:
-                match_subqueries.append(
-                    select(ParagraphModel.chapter_id.label("chapter_id"))
-                    .filter(ParagraphModel.content.like(f"%{keyword}%"))
-                    .distinct()
-                )
+                if match_mode == "and" and len(search_term_variants) > 1:
+                    # AND検索では「同じ段落に全語」ではなく「同じ章に全語（別段落でも可）」
+                    # 1回のスキャンで章ごとに各語の有無を数え、すべて含む章だけを残す
+                    _having_conditions = [
+                        func.sum(
+                            case(
+                                (
+                                    _like_any_variant(
+                                        ParagraphModel.content, variants
+                                    ),
+                                    1,
+                                ),
+                                else_=0,
+                            )
+                        )
+                        > 0
+                        for variants in search_term_variants
+                    ]
+                    match_subqueries.append(
+                        select(ParagraphModel.chapter_id.label("chapter_id"))
+                        .group_by(ParagraphModel.chapter_id)
+                        .having(*_having_conditions)
+                    )
+                else:
+                    _body_term_conditions = [
+                        _like_any_variant(ParagraphModel.content, variants)
+                        for variants in search_term_variants
+                    ]
+                    match_subqueries.append(
+                        select(ParagraphModel.chapter_id.label("chapter_id"))
+                        .filter(
+                            _combine_term_conditions(
+                                _body_term_conditions, match_mode
+                            )
+                        )
+                        .distinct()
+                    )
 
-            title_conditions = []
+            _title_fields = []
             if "novel_title" in selected_targets:
-                title_conditions.append(NovelModel.title.like(f"%{keyword}%"))
+                _title_fields.append(NovelModel.title)
             if "author" in selected_targets:
-                title_conditions.append(NovelModel.author.like(f"%{keyword}%"))
+                _title_fields.append(NovelModel.author)
             if "chapter_title" in selected_targets:
-                title_conditions.append(ChapterModel.title.like(f"%{keyword}%"))
-            if title_conditions:
+                _title_fields.append(ChapterModel.title)
+            if _title_fields:
+                _per_term_title_conditions = [
+                    or_(
+                        *(
+                            _like_any_variant(field, variants)
+                            for field in _title_fields
+                        )
+                    )
+                    for variants in search_term_variants
+                ]
                 match_subqueries.append(
                     select(ChapterModel.id.label("chapter_id"))
                     .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
-                    .filter(or_(*title_conditions))
+                    .filter(
+                        _combine_term_conditions(
+                            _per_term_title_conditions, match_mode
+                        )
+                    )
                     .distinct()
                 )
 
@@ -291,8 +377,17 @@ def search():
                     .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
                     .join(ParagraphModel, ParagraphModel.chapter_id == ChapterModel.id)
                     .filter(ChapterModel.id.in_(target_ids))
-                    # 検索ワードにヒットした段落だけを連れてくる
-                    .filter(ParagraphModel.content.like(f"%{keyword}%"))
+                    # いずれかの検索語（表記ゆれ含む）にヒットした段落だけを連れてくる
+                    .filter(
+                        or_(
+                            *(
+                                _like_any_variant(
+                                    ParagraphModel.content, variants
+                                )
+                                for variants in search_term_variants
+                            )
+                        )
+                    )
                     .order_by(order_by, asc(ParagraphModel.id))
                 )
                 
@@ -371,16 +466,19 @@ def search():
                     novel = res["novel"]
                     
                     # 各段落からキーワード周辺を切り出し
+                    _flat_variants = [
+                        v for variants in search_term_variants for v in variants
+                    ]
                     for p in res["paragraphs"]:
                         content = p["content"]
-                        idx = content.lower().find(keyword.lower())
+                        idx, match_len = _find_first_variant(content, _flat_variants)
                         if idx != -1:
                             start = max(idx - 30, 0)
-                            end = min(idx + len(keyword) + 200, len(content))
+                            end = min(idx + match_len + 200, len(content))
                             p["content"] = content[start:end].replace("\n", " ").strip()
                         else:
                             p["content"] = content[:200] # 万が一見つからない場合
-                        p["content"] = _highlight(p["content"], keyword)
+                        p["content"] = _highlight(p["content"], _flat_variants)
 
                     search_results.append({
                         "novel_id": novel.id,
@@ -492,13 +590,16 @@ def search():
             )
         )
         if history_searched:
-            _history_like = f"%{keyword}%"
+            _history_per_term_conditions = [
+                or_(
+                    _like_any_variant(ChapterHistoryModel.content, variants),
+                    _like_any_variant(ChapterHistoryModel.title, variants),
+                )
+                for variants in search_term_variants
+            ]
             _history_conditions = [
                 NovelModel.excluded == False,
-                or_(
-                    ChapterHistoryModel.content.like(_history_like),
-                    ChapterHistoryModel.title.like(_history_like),
-                ),
+                _combine_term_conditions(_history_per_term_conditions, match_mode),
             ]
             if novel_id_filter:
                 _history_conditions.append(
@@ -525,12 +626,15 @@ def search():
                 .order_by(desc(ChapterHistoryModel.id))
                 .limit(50)
             ).all()
+            _flat_variants = [
+                v for variants in search_term_variants for v in variants
+            ]
             for _history, _chapter, _novel in _history_rows:
                 _content = _history.content or ""
-                _idx = _content.lower().find(keyword.lower())
+                _idx, _match_len = _find_first_variant(_content, _flat_variants)
                 if _idx != -1:
                     _start = max(_idx - 30, 0)
-                    _snippet = _content[_start : _idx + len(keyword) + 200]
+                    _snippet = _content[_start : _idx + _match_len + 200]
                 else:
                     _snippet = _content[:200]
                 history_results.append(
@@ -542,7 +646,7 @@ def search():
                         "history_id": _history.id,
                         "saved_at": _history.created_at,
                         "snippet": _highlight(
-                            _snippet.replace("\n", " ").strip(), keyword
+                            _snippet.replace("\n", " ").strip(), _flat_variants
                         ),
                     }
                 )
@@ -581,6 +685,7 @@ def search():
         history_total=history_total,
         history_searched=history_searched,
         novel_is_local=novel_is_local,
+        match_mode=match_mode,
     )
 
 @app.route("/novel_delete", methods=["POST"])
@@ -763,6 +868,10 @@ def set_novel_favorite_tags():
 @app.route("/favorites")
 def favorites():
     keyword = request.values.get("q", "").strip()
+    match_mode = request.values.get("match", "and")
+    if match_mode not in ("and", "or"):
+        match_mode = "and"
+    search_terms = keyword.split()[:4]
     sort_order = request.values.get("sort", "fav_desc")
     if sort_order not in ("fav_desc", "fav_asc", "posted_desc", "title_asc"):
         sort_order = "fav_desc"
@@ -778,7 +887,7 @@ def favorites():
     with DBSessionManager.session() as session:
         service = NovelFavoriteService(session)
         results, total_results = service.list_favorites(
-            keyword, favorite_tags_filter, sort_order, page, per_page
+            search_terms, match_mode, favorite_tags_filter, sort_order, page, per_page
         )
         all_favorite_tags = service.list_tags_with_counts()
         all_tag_names = service.list_all_tag_names()
@@ -792,6 +901,7 @@ def favorites():
         results=results,
         keyword=keyword,
         sort_order=sort_order,
+        match_mode=match_mode,
         favorite_tags_filter=favorite_tags_filter,
         all_favorite_tags=all_favorite_tags,
         all_tag_names=all_tag_names,
