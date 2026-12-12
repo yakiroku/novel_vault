@@ -213,6 +213,22 @@ def test_expired_token_reauths_and_retries():
     assert api.auth_calls == 1
 
 
+def test_deleted_series_metadata_returns_none():
+    api = FakePixivAPI()
+    api.novel_series = lambda series_id: {
+        "error": {
+            "user_message": (
+                "This series no longer exists. "
+                "It may have been deleted. Please check the series ID."
+            )
+        }
+    }
+    scraper = PixivScraper(
+        _novel("https://www.pixiv.net/novel/series/999888"), api=api
+    )
+    assert scraper.fetch_novel_metadata() is None
+
+
 def test_missing_novel_returns_none():
     api = FakePixivAPI()
     scraper = PixivScraper(
