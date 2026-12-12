@@ -293,6 +293,34 @@ def search():
             # 本文一致とタイトル・著者・章タイトル一致を1つのクエリでOR結合すると
             # 巨大なparagraphsとの結合が膨れ上がりTiDBのメモリ制限(8176)を超えるため、
             # 選択された項目ごとに別々に求めてUNIONする
+            # 絞り込み条件を先に用意し、一致検索の段階で適用して走査対象を絞る
+            if not novel_id_filter:
+                stale_duplicate_ids = _stale_duplicate_ids(session)
+            tag_novel_subquery = None
+            if tag_names_filter:
+                tag_novel_subquery = (
+                    select(NovelModel.id)
+                    .join(NovelTagModel, NovelTagModel.novel_id == NovelModel.id)
+                    .join(TagModel, TagModel.id == NovelTagModel.tag_id)
+                    .filter(TagModel.name.in_(tag_names_filter))
+                )
+
+            def _pushdown_filters(stmt):
+                stmt = stmt.filter(NovelModel.excluded == False)
+                if novel_id_filter:
+                    stmt = stmt.filter(
+                        ChapterModel.novel_id == int(novel_id_filter)
+                    )
+                if stale_duplicate_ids:
+                    stmt = stmt.filter(NovelModel.id.notin_(stale_duplicate_ids))
+                if tag_novel_subquery is not None:
+                    stmt = stmt.filter(NovelModel.id.in_(tag_novel_subquery))
+                for _cond in _extra_novel_filters(
+                    origin_filter, author_filter, favorites_only
+                ):
+                    stmt = stmt.filter(_cond)
+                return stmt
+
             match_subqueries = []
             if "body" in selected_targets:
                 if match_mode == "and" and len(search_term_variants) > 1:
@@ -313,18 +341,29 @@ def search():
                         > 0
                         for variants in search_term_variants
                     ]
-                    match_subqueries.append(
+                    _body_stmt = (
                         select(ParagraphModel.chapter_id.label("chapter_id"))
+                        .join(
+                            ChapterModel,
+                            ChapterModel.id == ParagraphModel.chapter_id,
+                        )
+                        .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
                         .group_by(ParagraphModel.chapter_id)
                         .having(*_having_conditions)
                     )
+                    match_subqueries.append(_pushdown_filters(_body_stmt))
                 else:
                     _body_term_conditions = [
                         _like_any_variant(ParagraphModel.content, variants)
                         for variants in search_term_variants
                     ]
-                    match_subqueries.append(
+                    _body_stmt = (
                         select(ParagraphModel.chapter_id.label("chapter_id"))
+                        .join(
+                            ChapterModel,
+                            ChapterModel.id == ParagraphModel.chapter_id,
+                        )
+                        .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
                         .filter(
                             _combine_term_conditions(
                                 _body_term_conditions, match_mode
@@ -332,6 +371,7 @@ def search():
                         )
                         .distinct()
                     )
+                    match_subqueries.append(_pushdown_filters(_body_stmt))
 
             _title_fields = []
             if "novel_title" in selected_targets:
@@ -351,46 +391,43 @@ def search():
                     for variants in search_term_variants
                 ]
                 match_subqueries.append(
-                    select(ChapterModel.id.label("chapter_id"))
-                    .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
-                    .filter(
-                        _combine_term_conditions(
-                            _per_term_title_conditions, match_mode
+                    _pushdown_filters(
+                        select(ChapterModel.id.label("chapter_id"))
+                        .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
+                        .filter(
+                            _combine_term_conditions(
+                                _per_term_title_conditions, match_mode
+                            )
                         )
+                        .distinct()
                     )
-                    .distinct()
                 )
 
             if len(match_subqueries) == 1:
-                matched_chapter_ids = match_subqueries[0].subquery()
+                _matched_stmt = match_subqueries[0]
             else:
-                matched_chapter_ids = union(*match_subqueries).subquery()
+                _matched_stmt = union(*match_subqueries)
+            matched_chapter_ids = _matched_stmt.subquery()
 
-            # 別サイトの同一作品では新しい側だけを表示する（作品で絞り込み中は除く）
-            if not novel_id_filter:
-                stale_duplicate_ids = _stale_duplicate_ids(session)
-
-            # タグ絞り込み（複数指定時はそのいずれかを含む小説に絞るOR条件）
-            tag_novel_subquery = None
-            if tag_names_filter:
-                tag_novel_subquery = (
-                    select(NovelModel.id)
-                    .join(NovelTagModel, NovelTagModel.novel_id == NovelModel.id)
-                    .join(TagModel, TagModel.id == NovelTagModel.tag_id)
-                    .filter(TagModel.name.in_(tag_names_filter))
-                )
+            # 一致する章IDを一度だけ取得し、件数とページ取得で使い回す。
+            # 件数が多い場合は従来通りサブクエリ結合に切り替える。
+            _matched_ids = [row[0] for row in session.execute(_matched_stmt).all()]
+            use_materialized_matched = len(_matched_ids) <= 20000
             # 1. ページネーション用の「総件数」を取得 (count)
             # 巨大なデータを取得しないので、ここは軽量です
             count_stmt = (
                 select(func.count(distinct(ChapterModel.id)))
                 .select_from(ChapterModel)
                 .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
-                .join(
+                .filter(NovelModel.excluded == False)
+            )
+            if use_materialized_matched:
+                count_stmt = count_stmt.filter(ChapterModel.id.in_(_matched_ids))
+            else:
+                count_stmt = count_stmt.join(
                     matched_chapter_ids,
                     matched_chapter_ids.c.chapter_id == ChapterModel.id,
                 )
-                .filter(NovelModel.excluded == False)
-            )
             if novel_id_filter:
                 count_stmt = count_stmt.filter(ChapterModel.novel_id == int(novel_id_filter))
             if stale_duplicate_ids:
@@ -438,15 +475,18 @@ def search():
                 .distinct()
                 .select_from(ChapterModel)
                 .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
-                .join(
-                    matched_chapter_ids,
-                    matched_chapter_ids.c.chapter_id == ChapterModel.id,
-                )
                 .filter(NovelModel.excluded == False)
                 .order_by(order_by)
                 .limit(results_per_page)
                 .offset(offset_val)
             )
+            if use_materialized_matched:
+                id_stmt = id_stmt.filter(ChapterModel.id.in_(_matched_ids))
+            else:
+                id_stmt = id_stmt.join(
+                    matched_chapter_ids,
+                    matched_chapter_ids.c.chapter_id == ChapterModel.id,
+                )
             if novel_id_filter:
                 id_stmt = id_stmt.filter(ChapterModel.novel_id == int(novel_id_filter))
             if stale_duplicate_ids:
