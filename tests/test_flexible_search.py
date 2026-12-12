@@ -213,7 +213,7 @@ def test_favorites_search_and_mode(monkeypatch, db_session):
     assert "合成小説B".encode() not in response.data
 
 
-def test_search_snippets_capped_per_chapter(monkeypatch, db_session):
+def test_search_snippets_overflow_is_collapsible(monkeypatch, db_session):
     db_session.add_all(
         [
             NovelModel(
@@ -239,7 +239,10 @@ def test_search_snippets_capped_per_chapter(monkeypatch, db_session):
     response = app.test_client().get("/search", query_string={"q": "銀の鍵"})
 
     assert response.status_code == 200
-    # 先頭3件だけを表示し、残り2件は件数で示す
+    # 先頭3件は通常表示され、残りは折りたたみ内にその場で確認できる
     assert "一致箇所3番目".encode() in response.data
-    assert "一致箇所4番目".encode() not in response.data
+    assert "一致箇所4番目".encode() in response.data
+    assert "一致箇所5番目".encode() in response.data
     assert "ほか2段落にも一致があります".encode() in response.data
+    assert b'class="snippet-overflow"' in response.data
+    assert "本文で確認する".encode() not in response.data

@@ -485,7 +485,7 @@ def search():
                 
                 detail_results = session.execute(detail_stmt).all()
 
-                # 4. データのグルーピング（表示する段落は章ごとに先頭3件までに絞る）
+                # 4. データのグルーピング
                 grouped_results = {}
                 for chapter, paragraph, novel in detail_results:
                     if chapter.id not in grouped_results:
@@ -494,13 +494,10 @@ def search():
                             "novel": novel,
                             "tags": set(),
                             "paragraphs": [],
-                            "paragraph_match_count": 0,
                         }
-                    grouped_results[chapter.id]["paragraph_match_count"] += 1
-                    if len(grouped_results[chapter.id]["paragraphs"]) < 3:
-                        grouped_results[chapter.id]["paragraphs"].append(
-                            {"content": paragraph.content}
-                        )
+                    grouped_results[chapter.id]["paragraphs"].append(
+                        {"content": paragraph.content}
+                    )
 
                 # タイトル・著者・章タイトルだけにヒットした章は冒頭段落を抜粋として補う
                 missing_ids = [cid for cid in target_ids if cid not in grouped_results]
@@ -585,11 +582,7 @@ def search():
                         "chapter": chapter.title,
                         "paragraphs": res["paragraphs"],
                         "paragraph_overflow_count": max(
-                            0,
-                            res.get(
-                                "paragraph_match_count", len(res["paragraphs"])
-                            )
-                            - len(res["paragraphs"]),
+                            0, len(res["paragraphs"]) - 3
                         ),
                         "source_url": chapter.source_url,
                         "id": chapter.id,
