@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from models.chapter_history_model import ChapterHistoryModel
 from models.chapter_model import ChapterModel
 from models.excluded_tag_model import ExcludedTagModel
-from models.novel_favorite_model import NovelFavoriteModel
+from models.chapter_favorite_model import ChapterFavoriteModel
 from models.novel_model import NovelModel
 from models.novel_tag_model import NovelTagModel
 from models.paragraph_model import ParagraphModel
@@ -193,9 +193,10 @@ class NovelQueries:
             self.session.query(ParagraphModel).filter(
                 ParagraphModel.chapter_id.in_(chapter_ids)
             ).delete(synchronize_session=False)
-        self.session.query(NovelFavoriteModel).filter(
-            NovelFavoriteModel.novel_id == novel_id
-        ).delete(synchronize_session=False)
+        if chapter_ids:
+            self.session.query(ChapterFavoriteModel).filter(
+                ChapterFavoriteModel.chapter_id.in_(chapter_ids)
+            ).delete(synchronize_session=False)
         self.session.query(ChapterModel).filter(
             ChapterModel.novel_id == novel_id
         ).delete(synchronize_session=False)

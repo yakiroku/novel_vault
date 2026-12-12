@@ -24,8 +24,6 @@ from sqlalchemy.orm import sessionmaker
 from models import Base
 from models.chapter_model import ChapterModel
 from models.excluded_tag_model import ExcludedTagModel
-from models.novel_favorite_model import NovelFavoriteModel
-from models.novel_favorite_tag_model import NovelFavoriteTagModel
 from models.novel_model import NovelModel
 from models.novel_tag_model import NovelTagModel
 from models.paragraph_model import ParagraphModel
@@ -59,8 +57,6 @@ def db_session():
             ParagraphModel.__table__,
             TagModel.__table__,
             NovelTagModel.__table__,
-            NovelFavoriteTagModel.__table__,
-            NovelFavoriteModel.__table__,
             ExcludedTagModel.__table__,
             SearchTagModel.__table__,
             SearchAuthorModel.__table__,

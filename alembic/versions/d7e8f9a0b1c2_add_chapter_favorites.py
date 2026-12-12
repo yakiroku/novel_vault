@@ -53,15 +53,32 @@ def upgrade() -> None:
         "chapter_favorites",
         ["favorite_tag_id"],
     )
-    # 既存の小説単位のお気に入りタグ定義を章単位用にもコピーする（IDを維持する）
-    op.execute(
-        """
-        INSERT INTO chapter_favorite_tags (id, name, created_at)
-        SELECT id, name, created_at FROM novel_favorite_tags
-        """
-    )
+    # 小説単位のお気に入りテーブルは不要になったため削除する
+    op.drop_table("novel_favorites")
+    op.drop_table("novel_favorite_tags")
 
 
 def downgrade() -> None:
     op.drop_table("chapter_favorites")
     op.drop_table("chapter_favorite_tags")
+    op.create_table(
+        "novel_favorite_tags",
+        sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
+        sa.Column("name", sa.String(length=100), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("name", name="uq_novel_favorite_tags_name"),
+    )
+    op.create_table(
+        "novel_favorites",
+        sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
+        sa.Column("novel_id", sa.Integer(), nullable=False),
+        sa.Column("favorite_tag_id", sa.Integer(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(["novel_id"], ["novels.id"]),
+        sa.ForeignKeyConstraint(["favorite_tag_id"], ["novel_favorite_tags.id"]),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint(
+            "novel_id", "favorite_tag_id", name="uq_novel_favorites_novel_tag"
+        ),
+    )

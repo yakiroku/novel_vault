@@ -2,8 +2,6 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 from models.chapter_model import ChapterModel
-from models.novel_favorite_model import NovelFavoriteModel
-from models.novel_favorite_tag_model import NovelFavoriteTagModel
 from models.novel_model import NovelModel
 from models.paragraph_model import ParagraphModel
 from repositories.services.novel_favorite_service import NovelFavoriteService
@@ -43,31 +41,8 @@ def _chapter_with_paragraph(db_session, novel_id, title, content):
 # --- サービス ---
 
 
-def test_toggle_adds_default_tag_and_removes(db_session):
-    db_session.add(_novel(1, "小説1"))
-    db_session.commit()
-    service = NovelFavoriteService(db_session)
-
-    assert service.toggle(1) is True
-    assert service.get_tags_by_novel_ids([1]) == {1: {"お気に入り"}}
-
-    assert service.toggle(1) is False
-    assert service.get_tags_by_novel_ids([1]) == {}
 
 
-def test_toggle_with_tags_adds_default_and_given_tags(db_session):
-    db_session.add(_novel(1, "小説1"))
-    db_session.commit()
-    service = NovelFavoriteService(db_session)
-
-    assert service.toggle(1, ["銀の鍵", "お気に入り", ""]) is True
-    db_session.commit()
-    assert service.get_tags_by_novel_ids([1]) == {1: {"お気に入り", "銀の鍵"}}
-
-    # 解除時はタグ指定を無視する
-    assert service.toggle(1, ["銀の鍵"]) is False
-    db_session.commit()
-    assert service.get_tags_by_novel_ids([1]) == {}
 
 
 def test_toggle_chapter_and_derived_novel_list(db_session):
@@ -108,61 +83,8 @@ def test_toggle_chapter_and_derived_novel_list(db_session):
     assert total_after == 1
 
 
-def test_set_tags_replaces_and_dedupes_tags(db_session):
-    db_session.add_all([_novel(1, "小説1"), _novel(2, "小説2")])
-    db_session.commit()
-    service = NovelFavoriteService(db_session)
-
-    service.set_tags(1, ["A", "B"])
-    service.set_tags(1, ["B", "C"])
-    db_session.commit()
-    assert service.get_tags_by_novel_ids([1]) == {1: {"B", "C"}}
-
-    service.set_tags(2, ["C"])
-    db_session.commit()
-    assert db_session.query(NovelFavoriteTagModel).filter_by(name="C").count() == 1
-    assert dict(service.list_tags_with_counts())["C"] == 2
-
-    service.set_tags(1, [])
-    db_session.commit()
-    assert service.get_tags_by_novel_ids([1]) == {}
 
 
-def test_list_favorites_keyword_body_tag_filter_and_sort(db_session):
-    db_session.add_all([_novel(1, "小説A"), _novel(2, "小説B")])
-    db_session.flush()
-    _chapter_with_paragraph(db_session, 1, "第1話", "本文に秘密の言葉XYZがある。")
-    _chapter_with_paragraph(db_session, 2, "第1話", "普通の本文しかない。")
-    db_session.commit()
-
-    service = NovelFavoriteService(db_session)
-    service.set_tags(1, ["あとで読む"])
-    service.set_tags(2, ["お気に入り"])
-    db_session.commit()
-
-    # 本文キーワードで1件だけ引ける
-    results, total = service.list_favorites(["秘密の言葉XYZ"], "and", [], "fav_desc", 1, 20)
-    assert total == 1
-    assert [r["novel_id"] for r in results] == [1]
-
-    # お気に入りタグで絞り込める
-    results, total = service.list_favorites([], "and", ["あとで読む"], "fav_desc", 1, 20)
-    assert [r["novel_id"] for r in results] == [1]
-
-    # 登録日時をずらしてソート順を確認する
-    rows = (
-        db_session.query(NovelFavoriteModel)
-        .order_by(NovelFavoriteModel.id.asc())
-        .all()
-    )
-    rows[0].created_at = BASE_TIME
-    rows[1].created_at = BASE_TIME + timedelta(days=1)
-    db_session.commit()
-
-    asc_results, _ = service.list_favorites([], "and", [], "fav_asc", 1, 20)
-    desc_results, _ = service.list_favorites([], "and", [], "fav_desc", 1, 20)
-    assert [r["novel_id"] for r in asc_results] == [1, 2]
-    assert [r["novel_id"] for r in desc_results] == [2, 1]
 
 
 # --- 画面 ---

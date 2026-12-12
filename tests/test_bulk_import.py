@@ -7,7 +7,7 @@ import pytest
 
 from models.chapter_history_model import ChapterHistoryModel
 from models.chapter_model import ChapterModel
-from models.novel_favorite_model import NovelFavoriteModel
+from models.chapter_favorite_model import ChapterFavoriteModel
 from models.novel_model import NovelModel
 from models.novel_tag_model import NovelTagModel
 from models.paragraph_model import ParagraphModel
@@ -142,7 +142,7 @@ def test_delete_local_novel_cascades_and_spares_web_novels(db_session):
         ]
     )
     db_session.commit()
-    NovelFavoriteService(db_session).set_tags(1, ["あとで読む"])
+    NovelFavoriteService(db_session).toggle_chapter(1, ["あとで読む"])
     db_session.commit()
 
     service = NovelService(db_session)
@@ -159,7 +159,7 @@ def test_delete_local_novel_cascades_and_spares_web_novels(db_session):
         == 0
     )
     assert db_session.query(ChapterHistoryModel).count() == 0
-    assert db_session.query(NovelFavoriteModel).filter_by(novel_id=1).count() == 0
+    assert db_session.query(ChapterFavoriteModel).filter_by(chapter_id=1).count() == 0
     assert db_session.query(NovelTagModel).filter_by(novel_id=1).count() == 0
 
     # Web小説は削除対象外でそのまま残る

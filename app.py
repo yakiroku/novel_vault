@@ -13,7 +13,6 @@ from db.db_session_manager import DBSessionManager
 from util.text_normalize import term_variants
 from models import ChapterHistoryModel, ChapterModel
 from models.chapter_favorite_model import ChapterFavoriteModel
-from models.novel_favorite_model import NovelFavoriteModel
 from models.novel_model import NovelModel
 from models.novel_tag_model import NovelTagModel
 from models.paragraph_model import ParagraphModel
@@ -968,42 +967,7 @@ def toggle_novel_favorite():
                 {"ok": True, "chapter_id": chapter_id_int, "favorited": favorited}
             )
         return redirect(request.referrer or "/")
-
-    novel_id = request.form.get("novel_id")
-    favorited = False
-    if novel_id is not None:
-        try:
-            novel_id_int = int(novel_id)
-        except ValueError:
-            return redirect(request.referrer or "/")
-        with DBSessionManager.auto_commit_session() as session:
-            favorited = NovelFavoriteService(session).toggle(
-                novel_id_int,
-                PdfImportService._normalize_tags(request.form.get("tags", "")),
-            )
-
-        # Ajax時はJSONを返し、画面遷移なしでボタンの状態を更新できるようにする
-        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-            return jsonify({"ok": True, "novel_id": novel_id_int, "favorited": favorited})
-
     return redirect(request.referrer or "/")
-
-
-@app.route("/novel_favorites/tags", methods=["POST"])
-def set_novel_favorite_tags():
-    novel_id = request.form.get("novel_id")
-    if novel_id is not None:
-        try:
-            novel_id_int = int(novel_id)
-        except ValueError:
-            return redirect(request.referrer or "/favorites")
-        with DBSessionManager.auto_commit_session() as session:
-            NovelFavoriteService(session).set_tags(
-                novel_id_int,
-                PdfImportService._normalize_tags(request.form.get("tags", "")),
-            )
-
-    return redirect(request.referrer or "/favorites")
 
 
 @app.route("/chapter_favorites/tags", methods=["POST"])
@@ -1083,7 +1047,6 @@ def favorites():
                 novel_id_filter,
             )
             all_favorite_tags = service.list_chapter_tags_with_counts()
-        all_tag_names = service.list_all_tag_names()
 
     total_pages = ceil(total_results / per_page) if total_results else 0
     page_numbers, page_start, page_end = _pagination(
@@ -1097,7 +1060,6 @@ def favorites():
         match_mode=match_mode,
         favorite_tags_filter=favorite_tags_filter,
         all_favorite_tags=all_favorite_tags,
-        all_tag_names=all_tag_names,
         current_page=page,
         total_pages=total_pages,
         total_results=total_results,
