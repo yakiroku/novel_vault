@@ -1012,6 +1012,7 @@ def favorites():
     if sort_order not in ("fav_desc", "fav_asc", "posted_desc", "title_asc"):
         sort_order = "fav_desc"
     page = int(request.values.get("page", 1))
+    author_filter = request.values.get("author", "").strip()
     tab = request.values.get("tab", "chapters")
     if tab not in ("chapters", "works"):
         tab = "chapters"
@@ -1033,7 +1034,7 @@ def favorites():
         service = NovelFavoriteService(session)
         if tab == "works":
             results, total_results = service.list_novels_from_chapter_favorites(
-                search_terms, match_mode, favorite_tags_filter, sort_order, page, per_page
+                search_terms, match_mode, favorite_tags_filter, sort_order, page, per_page, author_filter
             )
             all_favorite_tags = service.list_chapter_tags_with_novel_counts()
         else:
@@ -1045,6 +1046,7 @@ def favorites():
                 page,
                 per_page,
                 novel_id_filter,
+                author_filter,
             )
             all_favorite_tags = service.list_chapter_tags_with_counts()
 
@@ -1068,6 +1070,7 @@ def favorites():
         page_end=page_end,
         tab=tab,
         novel_id_filter=novel_id_filter,
+        author_filter=author_filter,
     )
 
 def _split_display_paragraphs(text: str) -> list[str]:

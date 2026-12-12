@@ -149,6 +149,36 @@ def test_favorites_page_and_toggle_route(monkeypatch, db_session):
     assert removed.get_json()["favorited"] is False
 
 
+def test_favorites_page_author_filter(monkeypatch, db_session):
+    db_session.add_all(
+        [
+            _novel(1, "甲の小説", author="著者甲"),
+            _novel(2, "乙の小説", author="著者乙"),
+        ]
+    )
+    db_session.flush()
+    _chapter_with_paragraph(db_session, 1, "第1話", "本文です。")
+    _chapter_with_paragraph(db_session, 2, "第1話", "本文です。")
+    db_session.commit()
+    service = NovelFavoriteService(db_session)
+    service.toggle_chapter(10)
+    service.toggle_chapter(20)
+    db_session.commit()
+    _use_synthetic_db(monkeypatch, db_session)
+
+    from app import app
+
+    client = app.test_client()
+    response = client.get("/favorites?author=著者甲")
+    assert response.status_code == 200
+    assert "甲の小説".encode() in response.data
+    assert "乙の小説".encode() not in response.data
+
+    works = client.get("/favorites?tab=works&author=著者乙")
+    assert "乙の小説".encode() in works.data
+    assert "甲の小説".encode() not in works.data
+
+
 def test_search_results_show_favorite_star_state(monkeypatch, db_session):
     db_session.add(_novel(1, "検索対象小説"))
     db_session.flush()

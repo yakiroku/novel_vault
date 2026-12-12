@@ -44,20 +44,24 @@
             </div>
             <button class="search-submit" type="submit">検索</button>
         </div>
+        <div class="field-grow">
+            <label for="author-filter">著者名で絞り込み</label>
+            <input type="search" id="author-filter" name="author" value="{{ author_filter }}" placeholder="著者名の一部">
+        </div>
         <span class="hint" id="q-help">空白で区切った複数の語を検索できます（ひらがな・カタカナの表記ゆれにも対応します）。タイトル・著者・章タイトル・本文から検索します。</span>
     </form>
     </search>
 
     <nav class="search-target-tabs" aria-label="お気に入りの種類">
-        <a class="favorite-tab{% if tab == 'chapters' %} is-active{% endif %}" href="/favorites?tab=chapters&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}{% for t in favorite_tags_filter %}&favorite_tags={{ t | urlencode }}{% endfor %}" {% if tab == 'chapters' %}aria-current="page"{% endif %}>章</a>
-        <a class="favorite-tab{% if tab == 'works' %} is-active{% endif %}" href="/favorites?tab=works&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}{% for t in favorite_tags_filter %}&favorite_tags={{ t | urlencode }}{% endfor %}" {% if tab == 'works' %}aria-current="page"{% endif %}>作品</a>
+        <a class="favorite-tab{% if tab == 'chapters' %} is-active{% endif %}" href="/favorites?tab=chapters&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}&author={{ author_filter | urlencode }}{% for t in favorite_tags_filter %}&favorite_tags={{ t | urlencode }}{% endfor %}" {% if tab == 'chapters' %}aria-current="page"{% endif %}>章</a>
+        <a class="favorite-tab{% if tab == 'works' %} is-active{% endif %}" href="/favorites?tab=works&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}&author={{ author_filter | urlencode }}{% for t in favorite_tags_filter %}&favorite_tags={{ t | urlencode }}{% endfor %}" {% if tab == 'works' %}aria-current="page"{% endif %}>作品</a>
     </nav>
 
     <div class="favorite-tags-filter">
         <span class="targets-label" id="favorite-tags-label">お気に入りタグ</span>
         <ul class="chips" aria-labelledby="favorite-tags-label">
             <li>
-                <a class="chip{% if not favorite_tags_filter %} chip-active{% endif %}" href="/favorites?tab={{ tab }}{% if tab == 'chapters' and novel_id_filter %}&novel_id={{ novel_id_filter }}{% endif %}&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}">{% if not favorite_tags_filter %}<span class="visually-hidden">（選択中）</span>{% endif %}すべて</a>
+                <a class="chip{% if not favorite_tags_filter %} chip-active{% endif %}" href="/favorites?tab={{ tab }}{% if tab == 'chapters' and novel_id_filter %}&novel_id={{ novel_id_filter }}{% endif %}&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}&author={{ author_filter | urlencode }}">{% if not favorite_tags_filter %}<span class="visually-hidden">（選択中）</span>{% endif %}すべて</a>
             </li>
             {% for tag_name, count in all_favorite_tags %}
                 {% if tag_name in favorite_tags_filter %}
@@ -66,7 +70,7 @@
                     {% set toggled_tags = favorite_tags_filter + [tag_name] %}
                 {% endif %}
                 <li>
-                    <a class="chip{% if tag_name in favorite_tags_filter %} chip-active{% endif %}" href="/favorites?tab={{ tab }}{% if tab == 'chapters' and novel_id_filter %}&novel_id={{ novel_id_filter }}{% endif %}&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}{% for t in toggled_tags %}&favorite_tags={{ t | urlencode }}{% endfor %}">{% if tag_name in favorite_tags_filter %}<span class="visually-hidden">（選択中）</span>{% endif %}{{ tag_name }} ({{ count }})</a>
+                    <a class="chip{% if tag_name in favorite_tags_filter %} chip-active{% endif %}" href="/favorites?tab={{ tab }}{% if tab == 'chapters' and novel_id_filter %}&novel_id={{ novel_id_filter }}{% endif %}&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}&author={{ author_filter | urlencode }}{% for t in toggled_tags %}&favorite_tags={{ t | urlencode }}{% endfor %}">{% if tag_name in favorite_tags_filter %}<span class="visually-hidden">（選択中）</span>{% endif %}{{ tag_name }} ({{ count }})</a>
                 </li>
             {% endfor %}
         </ul>
@@ -95,7 +99,7 @@
                             {% else %}
                                 {% set toggled_tags = favorite_tags_filter + [tag_name] %}
                             {% endif %}
-                            <a class="chip{% if tag_name in favorite_tags_filter %} chip-active{% endif %}" href="/favorites?tab=works&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}{% for t in toggled_tags %}&favorite_tags={{ t | urlencode }}{% endfor %}">{% if tag_name in favorite_tags_filter %}<span class="visually-hidden">（選択中）</span>{% endif %}{{ tag_name }}</a>
+                            <a class="chip{% if tag_name in favorite_tags_filter %} chip-active{% endif %}" href="/favorites?tab=works&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}&author={{ author_filter | urlencode }}{% for t in toggled_tags %}&favorite_tags={{ t | urlencode }}{% endfor %}">{% if tag_name in favorite_tags_filter %}<span class="visually-hidden">（選択中）</span>{% endif %}{{ tag_name }}</a>
                         {% endfor %}
                     </p>
                     <div class="favorite-row-actions">
@@ -132,7 +136,7 @@
                             {% else %}
                                 {% set toggled_tags = favorite_tags_filter + [tag_name] %}
                             {% endif %}
-                            <a class="chip{% if tag_name in favorite_tags_filter %} chip-active{% endif %}" href="/favorites?tab=chapters{% if novel_id_filter %}&novel_id={{ novel_id_filter }}{% endif %}&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}{% for t in toggled_tags %}&favorite_tags={{ t | urlencode }}{% endfor %}">{% if tag_name in favorite_tags_filter %}<span class="visually-hidden">（選択中）</span>{% endif %}{{ tag_name }}</a>
+                            <a class="chip{% if tag_name in favorite_tags_filter %} chip-active{% endif %}" href="/favorites?tab=chapters{% if novel_id_filter %}&novel_id={{ novel_id_filter }}{% endif %}&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}&author={{ author_filter | urlencode }}{% for t in toggled_tags %}&favorite_tags={{ t | urlencode }}{% endfor %}">{% if tag_name in favorite_tags_filter %}<span class="visually-hidden">（選択中）</span>{% endif %}{{ tag_name }}</a>
                         {% endfor %}
                     </p>
                     <div class="favorite-row-actions">
@@ -157,7 +161,7 @@
     {% if total_pages > 1 %}
         <nav class="pagination" aria-label="ページ送り">
             {% if current_page > 1 %}
-                <a class="page-link" href="/favorites?tab={{ tab }}{% if tab == 'chapters' and novel_id_filter %}&novel_id={{ novel_id_filter }}{% endif %}&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}{% for t in favorite_tags_filter %}&favorite_tags={{ t | urlencode }}{% endfor %}&page={{ current_page - 1 }}">前のページ</a>
+                <a class="page-link" href="/favorites?tab={{ tab }}{% if tab == 'chapters' and novel_id_filter %}&novel_id={{ novel_id_filter }}{% endif %}&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}&author={{ author_filter | urlencode }}{% for t in favorite_tags_filter %}&favorite_tags={{ t | urlencode }}{% endfor %}&page={{ current_page - 1 }}">前のページ</a>
             {% endif %}
             {% for item in page_numbers %}
                 {% if item is none %}
@@ -165,11 +169,11 @@
                 {% elif item == current_page %}
                     <span class="current" aria-current="page">{{ item }}</span>
                 {% else %}
-                    <a class="page-link" href="/favorites?tab={{ tab }}{% if tab == 'chapters' and novel_id_filter %}&novel_id={{ novel_id_filter }}{% endif %}&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}{% for t in favorite_tags_filter %}&favorite_tags={{ t | urlencode }}{% endfor %}&page={{ item }}">{{ item }}</a>
+                    <a class="page-link" href="/favorites?tab={{ tab }}{% if tab == 'chapters' and novel_id_filter %}&novel_id={{ novel_id_filter }}{% endif %}&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}&author={{ author_filter | urlencode }}{% for t in favorite_tags_filter %}&favorite_tags={{ t | urlencode }}{% endfor %}&page={{ item }}">{{ item }}</a>
                 {% endif %}
             {% endfor %}
             {% if current_page < total_pages %}
-                <a class="page-link" href="/favorites?tab={{ tab }}{% if tab == 'chapters' and novel_id_filter %}&novel_id={{ novel_id_filter }}{% endif %}&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}{% for t in favorite_tags_filter %}&favorite_tags={{ t | urlencode }}{% endfor %}&page={{ current_page + 1 }}">次のページ</a>
+                <a class="page-link" href="/favorites?tab={{ tab }}{% if tab == 'chapters' and novel_id_filter %}&novel_id={{ novel_id_filter }}{% endif %}&q={{ keyword | urlencode }}&sort={{ sort_order }}&match={{ match_mode }}&author={{ author_filter | urlencode }}{% for t in favorite_tags_filter %}&favorite_tags={{ t | urlencode }}{% endfor %}&page={{ current_page + 1 }}">次のページ</a>
             {% endif %}
         </nav>
     {% endif %}
