@@ -127,7 +127,12 @@ class PixivScraper(NovelScraperInterface):
             response = func(*args)
             message = _error_message(response)
         if message is not None:
-            if "not found" in message.lower():
+            lowered = message.lower()
+            if (
+                "not found" in lowered
+                or "no longer exists" in lowered
+                or "may have been deleted" in lowered
+            ):
                 return None
             raise PixivError(message)
         return response if isinstance(response, dict) else {}
