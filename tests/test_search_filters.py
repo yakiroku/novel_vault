@@ -82,7 +82,7 @@ def test_origin_web_only(monkeypatch, db_session):
 
 def test_favorites_only(monkeypatch, db_session):
     _seed(db_session)
-    NovelFavoriteService(db_session).set_tags(2, ["お気に入り"])
+    NovelFavoriteService(db_session).toggle_chapter(2)
     db_session.commit()
     response = _search(monkeypatch, db_session, q="銀の鍵", favorites="1")
     assert "Web小説B".encode() in response.data

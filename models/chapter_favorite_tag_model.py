@@ -8,13 +8,13 @@ from models import Base
 from settings import LOCAL_TZ
 
 if TYPE_CHECKING:
-    from models.novel_favorite_model import NovelFavoriteModel
+    from models.chapter_favorite_model import ChapterFavoriteModel
 
 
-class NovelFavoriteTagModel(Base):
-    """小説のお気に入りタグ（グループ分け用）"""
+class ChapterFavoriteTagModel(Base):
+    """章のお気に入りタグ（グループ分け用）"""
 
-    __tablename__ = "novel_favorite_tags"
+    __tablename__ = "chapter_favorite_tags"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
@@ -22,6 +22,6 @@ class NovelFavoriteTagModel(Base):
         DateTime(timezone=True), default=lambda: datetime.now(LOCAL_TZ), nullable=False
     )
 
-    favorites: Mapped[list["NovelFavoriteModel"]] = relationship(
-        "NovelFavoriteModel", back_populates="favorite_tag"
+    favorites: Mapped[list["ChapterFavoriteModel"]] = relationship(
+        "ChapterFavoriteModel", back_populates="favorite_tag"
     )

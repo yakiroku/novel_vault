@@ -157,7 +157,7 @@ def test_advanced_conditions_open_when_active(monkeypatch, db_session, query_str
 def test_search_page_has_favorite_add_dialog(monkeypatch, db_session):
     _seed(db_session)
     service = NovelFavoriteService(db_session)
-    service.set_tags(2, ["よく使うタグX"])
+    service.toggle_chapter(2, ["よく使うタグX"])
     db_session.commit()
     _use_synthetic_db(monkeypatch, db_session)
     from app import app
@@ -186,20 +186,20 @@ def test_toggle_route_with_tags(monkeypatch, db_session):
     client = app.test_client()
     response = client.post(
         "/novel_favorites/toggle",
-        data={"novel_id": "1", "tags": "銀の鍵"},
+        data={"chapter_id": "1", "tags": "銀の鍵"},
         headers={"X-Requested-With": "XMLHttpRequest"},
     )
     assert response.status_code == 200
     db_session.commit()
     service = NovelFavoriteService(db_session)
-    assert service.get_tags_by_novel_ids([1]) == {1: {"お気に入り", "銀の鍵"}}
+    assert service.get_tags_by_chapter_ids([1]) == {1: {"お気に入り", "銀の鍵"}}
 
 
 def test_favorites_search_and_mode(monkeypatch, db_session):
     _seed(db_session)
     service = NovelFavoriteService(db_session)
-    service.set_tags(1, ["お気に入り"])
-    service.set_tags(2, ["お気に入り"])
+    service.toggle_chapter(1)
+    service.toggle_chapter(2)
     db_session.commit()
     _use_synthetic_db(monkeypatch, db_session)
     from app import app
