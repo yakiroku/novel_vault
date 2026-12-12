@@ -133,12 +133,19 @@
                     {% endif %}
                     <h3><a href="/chapter/{{ result.id }}">{{ result.chapter }}</a></h3>
                     <ul class="snippets">
-                        {% for paragraph in result.paragraphs %}
+                        {% for paragraph in result.paragraphs[:3] %}
                             <li><p>{{ paragraph.content }}</p></li>
                         {% endfor %}
                     </ul>
                     {% if result.paragraph_overflow_count %}
-                        <p class="hint">ほか{{ result.paragraph_overflow_count }}段落にも一致があります。<a href="/chapter/{{ result.id }}">本文で確認する</a></p>
+                        <details class="snippet-overflow">
+                            <summary>ほか{{ result.paragraph_overflow_count }}段落にも一致があります</summary>
+                            <ul class="snippets">
+                                {% for paragraph in result.paragraphs[3:] %}
+                                    <li><p>{{ paragraph.content }}</p></li>
+                                {% endfor %}
+                            </ul>
+                        </details>
                     {% endif %}
                     <p class="posted-at">投稿日: {{ result.posted_at }}</p>
                     <footer class="result-actions">
