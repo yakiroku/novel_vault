@@ -53,10 +53,11 @@ class NovelFavoriteService:
         page: int,
         per_page: int,
         novel_id: int | None = None,
+        author_filter: str = "",
     ) -> tuple[list[dict], int]:
         """章単位のお気に入り一覧用の表示データと総件数を返す"""
         rows, total = self.query.list_chapter_favorites(
-            terms, match_mode, tag_names, sort_order, page, per_page, novel_id
+            terms, match_mode, tag_names, sort_order, page, per_page, novel_id, author_filter
         )
         chapter_ids = [chapter.id for chapter, _, _ in rows]
         novel_ids = [novel.id for _, novel, _ in rows]
@@ -92,10 +93,11 @@ class NovelFavoriteService:
         sort_order: str,
         page: int,
         per_page: int,
+        author_filter: str = "",
     ) -> tuple[list[dict], int]:
         """章単位のお気に入りを持つ小説の一覧用の表示データと総件数を返す"""
         rows, total = self.query.list_novels_from_chapter_favorites(
-            terms, match_mode, tag_names, sort_order, page, per_page
+            terms, match_mode, tag_names, sort_order, page, per_page, author_filter
         )
         novel_ids = [novel.id for novel, _ in rows]
         favorite_tags = self.query.get_chapter_tags_by_novel_ids(novel_ids)

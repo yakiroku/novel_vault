@@ -228,6 +228,7 @@ class NovelFavoriteQueries:
         page: int,
         per_page: int,
         novel_id: int | None = None,
+        author_filter: str = "",
     ) -> tuple[list[tuple[ChapterModel, NovelModel, datetime]], int]:
         """章単位のお気に入りの一覧（タグAND条件・キーワード・ソート・ページング付き）"""
         favorited_at = func.max(ChapterFavoriteModel.created_at).label("favorited_at")
@@ -243,6 +244,8 @@ class NovelFavoriteQueries:
         )
         if novel_id is not None:
             stmt = stmt.filter(ChapterModel.novel_id == novel_id)
+        if author_filter:
+            stmt = stmt.filter(NovelModel.author.like(f"%{author_filter}%"))
 
         if tag_names:
             stmt = (
@@ -319,6 +322,7 @@ class NovelFavoriteQueries:
         sort_order: str,
         page: int,
         per_page: int,
+        author_filter: str = "",
     ) -> tuple[list[tuple[NovelModel, datetime]], int]:
         """章単位のお気に入りを持つ小説の一覧（作品タブ用）"""
         favorited_at = func.max(ChapterFavoriteModel.created_at).label("favorited_at")
@@ -332,6 +336,8 @@ class NovelFavoriteQueries:
             .filter(NovelModel.excluded == False)  # noqa: E712
             .group_by(NovelModel.id)
         )
+        if author_filter:
+            stmt = stmt.filter(NovelModel.author.like(f"%{author_filter}%"))
 
         if tag_names:
             stmt = (
