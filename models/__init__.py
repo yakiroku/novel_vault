@@ -19,3 +19,5 @@ from models.novel_favorite_model import NovelFavoriteModel
 from models.novel_favorite_tag_model import NovelFavoriteTagModel
 from models.pixiv_author_model import PixivAuthorModel
 from models.app_setting_model import AppSettingModel
+from models.chapter_favorite_model import ChapterFavoriteModel
+from models.chapter_favorite_tag_model import ChapterFavoriteTagModel

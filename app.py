@@ -12,6 +12,7 @@ from math import ceil
 from db.db_session_manager import DBSessionManager
 from util.text_normalize import term_variants
 from models import ChapterHistoryModel, ChapterModel
+from models.chapter_favorite_model import ChapterFavoriteModel
 from models.novel_favorite_model import NovelFavoriteModel
 from models.novel_model import NovelModel
 from models.novel_tag_model import NovelTagModel
@@ -114,7 +115,7 @@ def _extra_novel_filters(origin_filter: str, author_filter: str, favorites_only:
         conditions.append(NovelModel.author.like(f"%{author_filter}%"))
     if favorites_only:
         conditions.append(
-            NovelModel.id.in_(select(NovelFavoriteModel.novel_id))
+            ChapterModel.id.in_(select(ChapterFavoriteModel.chapter_id))
         )
     return conditions
 
@@ -763,19 +764,19 @@ def search():
 
         if search_results:
             _favorite_service = NovelFavoriteService(session)
-            _favorite_tags_by_novel = _favorite_service.get_tags_by_novel_ids(
-                {r["novel_id"] for r in search_results}
+            _favorite_tags_by_chapter = _favorite_service.get_tags_by_chapter_ids(
+                {r["id"] for r in search_results}
             )
             favorite_tag_suggestions = [
                 (name, count)
-                for name, count in _favorite_service.list_tags_with_counts()
+                for name, count in _favorite_service.list_chapter_tags_with_counts()
                 if name != _favorite_service.query.DEFAULT_TAG_NAME
             ][:12]
             for _result in search_results:
                 _result["favorite_tags"] = sorted(
-                    _favorite_tags_by_novel.get(_result["novel_id"], [])
+                    _favorite_tags_by_chapter.get(_result["id"], [])
                 )
-                _result["is_favorite"] = _result["novel_id"] in _favorite_tags_by_novel
+                _result["is_favorite"] = _result["id"] in _favorite_tags_by_chapter
 
     page_numbers, page_start, page_end = _pagination(
         page, total_pages, int(total_results or 0), results_per_page
@@ -951,6 +952,23 @@ def restore_novel():
 
 @app.route("/novel_favorites/toggle", methods=["POST"])
 def toggle_novel_favorite():
+    chapter_id = request.form.get("chapter_id")
+    if chapter_id is not None:
+        try:
+            chapter_id_int = int(chapter_id)
+        except ValueError:
+            return redirect(request.referrer or "/")
+        with DBSessionManager.auto_commit_session() as session:
+            favorited = NovelFavoriteService(session).toggle_chapter(
+                chapter_id_int,
+                PdfImportService._normalize_tags(request.form.get("tags", "")),
+            )
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return jsonify(
+                {"ok": True, "chapter_id": chapter_id_int, "favorited": favorited}
+            )
+        return redirect(request.referrer or "/")
+
     novel_id = request.form.get("novel_id")
     favorited = False
     if novel_id is not None:
@@ -988,6 +1006,37 @@ def set_novel_favorite_tags():
     return redirect(request.referrer or "/favorites")
 
 
+@app.route("/chapter_favorites/tags", methods=["POST"])
+def set_chapter_favorite_tags():
+    chapter_id = request.form.get("chapter_id")
+    if chapter_id is not None:
+        try:
+            chapter_id_int = int(chapter_id)
+        except ValueError:
+            return redirect(request.referrer or "/favorites")
+        with DBSessionManager.auto_commit_session() as session:
+            NovelFavoriteService(session).set_chapter_tags(
+                chapter_id_int,
+                PdfImportService._normalize_tags(request.form.get("tags", "")),
+            )
+    return redirect(request.referrer or "/favorites")
+
+
+@app.route("/chapter_favorites/remove_novel", methods=["POST"])
+def remove_chapter_favorites_for_novel():
+    novel_id = request.form.get("novel_id")
+    if novel_id is not None:
+        try:
+            novel_id_int = int(novel_id)
+        except ValueError:
+            return redirect(request.referrer or "/favorites")
+        with DBSessionManager.auto_commit_session() as session:
+            NovelFavoriteService(session).remove_chapter_favorites_for_novel(
+                novel_id_int
+            )
+    return redirect(request.referrer or "/favorites")
+
+
 @app.route("/favorites")
 def favorites():
     keyword = request.values.get("q", "").strip()
@@ -999,6 +1048,15 @@ def favorites():
     if sort_order not in ("fav_desc", "fav_asc", "posted_desc", "title_asc"):
         sort_order = "fav_desc"
     page = int(request.values.get("page", 1))
+    tab = request.values.get("tab", "chapters")
+    if tab not in ("chapters", "works"):
+        tab = "chapters"
+    novel_id_filter = None
+    if tab == "chapters":
+        try:
+            novel_id_filter = int(request.values.get("novel_id", ""))
+        except ValueError:
+            novel_id_filter = None
 
     favorite_tags_filter: list[str] = []
     for value in request.values.getlist("favorite_tags"):
@@ -1009,10 +1067,22 @@ def favorites():
     with DBSessionManager.session() as session:
         per_page = _results_per_page(session)
         service = NovelFavoriteService(session)
-        results, total_results = service.list_favorites(
-            search_terms, match_mode, favorite_tags_filter, sort_order, page, per_page
-        )
-        all_favorite_tags = service.list_tags_with_counts()
+        if tab == "works":
+            results, total_results = service.list_novels_from_chapter_favorites(
+                search_terms, match_mode, favorite_tags_filter, sort_order, page, per_page
+            )
+            all_favorite_tags = service.list_chapter_tags_with_novel_counts()
+        else:
+            results, total_results = service.list_chapter_favorites(
+                search_terms,
+                match_mode,
+                favorite_tags_filter,
+                sort_order,
+                page,
+                per_page,
+                novel_id_filter,
+            )
+            all_favorite_tags = service.list_chapter_tags_with_counts()
         all_tag_names = service.list_all_tag_names()
 
     total_pages = ceil(total_results / per_page) if total_results else 0
@@ -1034,6 +1104,8 @@ def favorites():
         page_numbers=page_numbers,
         page_start=page_start,
         page_end=page_end,
+        tab=tab,
+        novel_id_filter=novel_id_filter,
     )
 
 def _split_display_paragraphs(text: str) -> list[str]:

@@ -145,8 +145,8 @@
                         <p><a class="chapter-link-button" href="/chapter/{{ result.id }}">保存された本文を読む</a></p>
                         {% if not novel_id %}
                         <form class="favorite-form" action="/novel_favorites/toggle" method="post">
-                            <input type="hidden" name="novel_id" value="{{ result.novel_id }}">
-                            <button class="favorite-button{% if result.is_favorite %} favorite-active{% endif %}" type="submit" aria-pressed="{{ 'true' if result.is_favorite else 'false' }}" aria-label="{{ result.title }} をお気に入り">{{ '★ お気に入り' if result.is_favorite else '☆ お気に入り' }}</button>
+                            <input type="hidden" name="chapter_id" value="{{ result.id }}">
+                            <button class="favorite-button{% if result.is_favorite %} favorite-active{% endif %}" type="submit" aria-pressed="{{ 'true' if result.is_favorite else 'false' }}" aria-label="{{ result.title }} {{ result.chapter }}をお気に入り">{{ '★ お気に入り' if result.is_favorite else '☆ お気に入り' }}</button>
                         </form>
                         {% endif %}
                         <form class="exclude-form" action="/exclude" method="post" data-novel-title="{{ result.title }}">
@@ -485,7 +485,7 @@
             const newTagInput = document.getElementById("favorite-add-new-tag");
             if (newTagInput) newTagInput.value = "";
             favoriteAddNovelTitle.textContent =
-                (button.getAttribute("aria-label") || "").replace(/ をお気に入り$/, "");
+                (button.getAttribute("aria-label") || "").replace(/をお気に入り$/, "");
             favoriteAddDialog
                 .querySelectorAll(".fav-tag-pick")
                 .forEach((chip) => chip.setAttribute("aria-pressed", "false"));
