@@ -53,13 +53,11 @@ def upgrade() -> None:
         "chapter_favorites",
         ["favorite_tag_id"],
     )
-    # 既存の小説単位のお気に入りを、その小説の全章ぶんの章単位のお気に入りに移す
+    # 既存の小説単位のお気に入りタグ定義を章単位用にもコピーする（IDを維持する）
     op.execute(
         """
-        INSERT INTO chapter_favorites (chapter_id, favorite_tag_id, created_at)
-        SELECT c.id, nf.favorite_tag_id, nf.created_at
-        FROM novel_favorites nf
-        JOIN chapters c ON c.novel_id = nf.novel_id
+        INSERT INTO chapter_favorite_tags (id, name, created_at)
+        SELECT id, name, created_at FROM novel_favorite_tags
         """
     )
 
