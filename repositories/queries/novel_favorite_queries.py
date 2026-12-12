@@ -239,7 +239,7 @@ class NovelFavoriteQueries:
             )
             .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
             .filter(NovelModel.excluded == False)  # noqa: E712
-            .group_by(ChapterModel.id)
+            .group_by(ChapterModel.id, NovelModel.id)
         )
         if novel_id is not None:
             stmt = stmt.filter(ChapterModel.novel_id == novel_id)
