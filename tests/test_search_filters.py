@@ -135,3 +135,38 @@ def test_popular_tag_chip_is_input_only_button(monkeypatch, db_session):
     assert b"popular-tag-chip" in response.data
     assert 'data-tag="タグA"'.encode() in response.data
     assert b"appendKeywordToInput" in response.data
+
+
+def test_sort_novel_id_desc_then_posted_asc(monkeypatch, db_session):
+    from datetime import timedelta
+
+    def chapter(cid, nid, title, days):
+        return ChapterModel(
+            id=cid, novel_id=nid, title=title,
+            source_url=f"https://example.com/c{cid}/",
+            posted_at=BASE_TIME + timedelta(days=days),
+        )
+
+    db_session.add_all(
+        [
+            NovelModel(id=1, title="小説A", author="著者甲", description="", site="ノクターン",
+                       source_url="https://example.com/n1/", last_posted_at=BASE_TIME),
+            NovelModel(id=2, title="小説B", author="著者乙", description="", site="ノクターン",
+                       source_url="https://example.com/n2/", last_posted_at=BASE_TIME),
+            chapter(11, 1, "Aの後の章", 3),
+            chapter(12, 1, "Aの先の章", 1),
+            chapter(21, 2, "Bの後の章", 2),
+            chapter(22, 2, "Bの先の章", 0),
+            ParagraphModel(chapter_id=11, content="銀の鍵"),
+            ParagraphModel(chapter_id=12, content="銀の鍵"),
+            ParagraphModel(chapter_id=21, content="銀の鍵"),
+            ParagraphModel(chapter_id=22, content="銀の鍵"),
+        ]
+    )
+    db_session.commit()
+    response = _search(monkeypatch, db_session, q="銀の鍵", sort="id_desc")
+    data = response.data
+    # ノベルID降順（B→A）、同じ小説内は投稿日時の昇順
+    assert data.index("Bの先の章".encode()) < data.index("Bの後の章".encode())
+    assert data.index("Bの後の章".encode()) < data.index("Aの先の章".encode())
+    assert data.index("Aの先の章".encode()) < data.index("Aの後の章".encode())
