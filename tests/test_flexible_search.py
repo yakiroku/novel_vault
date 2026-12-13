@@ -246,3 +246,18 @@ def test_search_snippets_overflow_is_collapsible(monkeypatch, db_session):
     assert "ほか2段落にも一致があります".encode() in response.data
     assert b'class="snippet-overflow"' in response.data
     assert "本文で確認する".encode() not in response.data
+
+
+def test_favorite_button_shown_in_novel_browse(monkeypatch, db_session):
+    _seed(db_session)
+    NovelFavoriteService(db_session).toggle_chapter(1)
+    db_session.commit()
+    _use_synthetic_db(monkeypatch, db_session)
+    from app import app
+
+    response = app.test_client().get("/search", query_string={"novel_id": "1"})
+
+    assert response.status_code == 200
+    # 小説で絞り込んだ表示でも章ごとの星ボタンが出て、登録済みの章は★になる
+    assert b'name="chapter_id" value="1"' in response.data
+    assert "★ お気に入り".encode() in response.data
