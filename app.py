@@ -305,7 +305,18 @@ def search():
                     .filter(TagModel.name.in_(tag_names_filter))
                 )
 
+            # 絞り込みが無い場合は結合を増やさず、本文単独の走査に戻す
+            _has_narrowing_filter = bool(
+                novel_id_filter
+                or tag_names_filter
+                or author_filter
+                or origin_filter != "all"
+                or favorites_only
+            )
+
             def _pushdown_filters(stmt):
+                if not _has_narrowing_filter:
+                    return stmt
                 stmt = stmt.filter(NovelModel.excluded == False)
                 if novel_id_filter:
                     stmt = stmt.filter(
@@ -341,36 +352,34 @@ def search():
                         > 0
                         for variants in search_term_variants
                     ]
-                    _body_stmt = (
-                        select(ParagraphModel.chapter_id.label("chapter_id"))
-                        .join(
+                    _body_stmt = select(
+                        ParagraphModel.chapter_id.label("chapter_id")
+                    )
+                    if _has_narrowing_filter:
+                        _body_stmt = _body_stmt.join(
                             ChapterModel,
                             ChapterModel.id == ParagraphModel.chapter_id,
-                        )
-                        .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
-                        .group_by(ParagraphModel.chapter_id)
-                        .having(*_having_conditions)
-                    )
+                        ).join(NovelModel, NovelModel.id == ChapterModel.novel_id)
+                    _body_stmt = _body_stmt.group_by(
+                        ParagraphModel.chapter_id
+                    ).having(*_having_conditions)
                     match_subqueries.append(_pushdown_filters(_body_stmt))
                 else:
                     _body_term_conditions = [
                         _like_any_variant(ParagraphModel.content, variants)
                         for variants in search_term_variants
                     ]
-                    _body_stmt = (
-                        select(ParagraphModel.chapter_id.label("chapter_id"))
-                        .join(
+                    _body_stmt = select(
+                        ParagraphModel.chapter_id.label("chapter_id")
+                    )
+                    if _has_narrowing_filter:
+                        _body_stmt = _body_stmt.join(
                             ChapterModel,
                             ChapterModel.id == ParagraphModel.chapter_id,
-                        )
-                        .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
-                        .filter(
-                            _combine_term_conditions(
-                                _body_term_conditions, match_mode
-                            )
-                        )
-                        .distinct()
-                    )
+                        ).join(NovelModel, NovelModel.id == ChapterModel.novel_id)
+                    _body_stmt = _body_stmt.filter(
+                        _combine_term_conditions(_body_term_conditions, match_mode)
+                    ).distinct()
                     match_subqueries.append(_pushdown_filters(_body_stmt))
 
             _title_fields = []
