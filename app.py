@@ -463,13 +463,13 @@ def search():
                     sort_col = ChapterModel.posted_at
                 case "id_asc":
                     order_by = (
-                        asc(NovelModel.id),
+                        asc(ChapterModel.novel_id),
                         asc(ChapterModel.posted_at),
                     )
                     sort_col = ChapterModel.novel_id
                 case "id_desc":
                     order_by = (
-                        desc(NovelModel.id),
+                        desc(ChapterModel.novel_id),
                         asc(ChapterModel.posted_at),
                     )
                     sort_col = ChapterModel.novel_id
@@ -487,6 +487,9 @@ def search():
             columns_to_select: list[Any] = [ChapterModel.id]
             if sort_col is not None:
                 columns_to_select.append(sort_col)
+            if sort_order in ("id_asc", "id_desc"):
+                # 第二キーの投稿日時も選択リストに含め、DISTINCTと両立させる
+                columns_to_select.append(ChapterModel.posted_at)
 
             id_stmt = (
                 select(*columns_to_select)
