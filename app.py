@@ -446,20 +446,29 @@ def search():
             # ここでDB側にページネーションを任せるのが最大のポイントです
 # 2. 現在のページに必要な「Chapter.id」だけを取得 (LIMIT / OFFSET)
             match sort_order:
-                case "desc": 
-                    order_by = desc(ChapterModel.posted_at)
+                case "desc":
+                    order_by = (desc(ChapterModel.posted_at),)
                     sort_col = ChapterModel.posted_at # SELECTに追加するため
-                case "asc": 
-                    order_by = asc(ChapterModel.posted_at)
+                case "asc":
+                    order_by = (asc(ChapterModel.posted_at),)
                     sort_col = ChapterModel.posted_at
-                case "id_asc": 
-                    order_by = asc(ChapterModel.novel_id)
+                case "id_asc":
+                    order_by = (
+                        asc(NovelModel.id),
+                        asc(ChapterModel.posted_at),
+                    )
                     sort_col = ChapterModel.novel_id
-                case "random": 
-                    order_by = func.random()
+                case "id_desc":
+                    order_by = (
+                        desc(NovelModel.id),
+                        asc(ChapterModel.posted_at),
+                    )
+                    sort_col = ChapterModel.novel_id
+                case "random":
+                    order_by = (func.random(),)
                     sort_col = None
                 case _:
-                    order_by = desc(ChapterModel.posted_at)
+                    order_by = (desc(ChapterModel.posted_at),)
                     sort_col = ChapterModel.posted_at
 
             offset_val = (page - 1) * results_per_page
@@ -476,7 +485,7 @@ def search():
                 .select_from(ChapterModel)
                 .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
                 .filter(NovelModel.excluded == False)
-                .order_by(order_by)
+                .order_by(*order_by)
                 .limit(results_per_page)
                 .offset(offset_val)
             )
@@ -520,7 +529,7 @@ def search():
                             )
                         )
                     )
-                    .order_by(order_by, asc(ParagraphModel.id))
+                    .order_by(*order_by, asc(ParagraphModel.id))
                 )
                 
                 detail_results = session.execute(detail_stmt).all()
