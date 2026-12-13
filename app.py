@@ -718,6 +718,14 @@ def search():
                                 "posted_at": chapter.posted_at.strftime("%Y-%m-%d %H:%M"),
                             }
                         )
+                    _browse_favorite_tags = NovelFavoriteService(
+                        session
+                    ).get_tags_by_chapter_ids(chapter_ids)
+                    for _result in search_results:
+                        _result["favorite_tags"] = sorted(
+                            _browse_favorite_tags.get(_result["id"], [])
+                        )
+                        _result["is_favorite"] = _result["id"] in _browse_favorite_tags
 
         # 旧版（履歴）の検索。現在版で0件のときは自動で、そうでないときは history=1 のときだけ実行する
         history_searched = bool(
