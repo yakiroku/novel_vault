@@ -1,3 +1,4 @@
+import json
 import re
 import time
 from datetime import datetime
@@ -258,19 +259,54 @@ class PixivScraper(NovelScraperInterface):
             )
         return chapters
 
+    def _fetch_text_via_webview(self, novel_id: str) -> str:
+        """本文ページの埋め込みJSONを直接解析して本文テキストを取得する"""
+        api = self._get_api()
+        webview_novel = getattr(api, "webview_novel", None)
+        if webview_novel is None:
+            return ""
+        html = webview_novel(novel_id=novel_id, raw=True)
+        if self._api_override is None:
+            time.sleep(self._api_interval_seconds())
+        if not isinstance(html, str) or not html:
+            return ""
+        marker = html.find("novel:")
+        if marker < 0:
+            return ""
+        start = html.find("{", marker)
+        if start < 0:
+            return ""
+        try:
+            parsed, _ = json.JSONDecoder().raw_decode(html[start:])
+        except ValueError:
+            return ""
+        text = parsed.get("text") if isinstance(parsed, dict) else None
+        return text if isinstance(text, str) else ""
+
+    def _to_chapter_content(self, text: str, chapter_url: str) -> ChapterContent:
+        from pixivpy3 import PixivError
+
+        content = _MARKER_RE.sub("", text or "").strip()
+        if not content:
+            # 空の本文を保存すると「取得済み」として固定されてしまうため失敗として扱い、
+            # 呼び出し側で隔離して次回再試行に回す
+            raise PixivError(f"本文が空でした: {chapter_url}")
+        return ChapterContent(content=content)
+
     def fetch_chapter_content(self, chapter_url: str) -> ChapterContent:
         from pixivpy3 import PixivError
 
         match = _NOVEL_URL_RE.search(chapter_url)
         if match is None:
             raise PixivError(f"小説IDを特定できませんでした: {chapter_url}")
-        response = self._call(self._get_api().novel_text, match.group(1))
+        try:
+            response = self._call(self._get_api().novel_text, match.group(1))
+        except PixivError:
+            # 本文の埋め込みJSON解析に失敗した場合は、生の本文ページから直接取得する
+            return self._to_chapter_content(
+                self._fetch_text_via_webview(match.group(1)), chapter_url
+            )
         if response is None:
             raise PixivError(f"本文を取得できませんでした（作品が見つかりません）: {chapter_url}")
         text = response.get("novel_text") or response.get("text") or ""
-        content = _MARKER_RE.sub("", text).strip()
-        if not content:
-            # 空の本文を保存すると「取得済み」として固定されてしまうため失敗として扱い、
-            # 呼び出し側で隔離して次回再試行に回す
-            raise PixivError(f"本文が空でした: {chapter_url}")
-        return ChapterContent(content=content)
+        return self._to_chapter_content(text, chapter_url)
