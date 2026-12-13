@@ -229,6 +229,34 @@ def test_deleted_series_metadata_returns_none():
     assert scraper.fetch_novel_metadata() is None
 
 
+class WebviewFallbackAPI(FakePixivAPI):
+    def novel_text(self, novel_id):
+        from pixivpy3 import PixivError
+
+        raise PixivError(
+            "Extract novel content error: 'NoneType' object has no attribute 'groups'"
+        )
+
+    def webview_novel(self, novel_id, raw=False):
+        assert raw is True
+        return (
+            '<html><script>novel: {\n'
+            ' "text": "フォールバック本文です。", "id": 111\n'
+            "}, isOwnWork: false</script></html>"
+        )
+
+
+def test_webview_fallback_when_novel_text_parse_fails():
+    scraper = PixivScraper(
+        _novel("https://www.pixiv.net/novel/show.php?id=111"),
+        api=WebviewFallbackAPI(),
+    )
+    content = scraper.fetch_chapter_content(
+        "https://www.pixiv.net/novel/show.php?id=111"
+    )
+    assert content.content == "フォールバック本文です。"
+
+
 def test_missing_novel_returns_none():
     api = FakePixivAPI()
     scraper = PixivScraper(
