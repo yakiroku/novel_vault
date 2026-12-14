@@ -1171,7 +1171,13 @@ def show_chapter(id):
         histories = []
         novel_deleted = False
         novel_excluded = False
+        is_favorite = False
         if chapter is not None:
+            is_favorite = bool(
+                NovelFavoriteService(session)
+                .get_tags_by_chapter_ids([chapter.id])
+                .get(chapter.id)
+            )
             if chapter.novel is not None:
                 novel_deleted = bool(chapter.novel.deleted)
                 novel_excluded = bool(chapter.novel.excluded)
@@ -1197,6 +1203,7 @@ def show_chapter(id):
         histories=histories,
         novel_deleted=novel_deleted,
         novel_excluded=novel_excluded,
+        is_favorite=is_favorite,
     )
 
 

@@ -45,6 +45,10 @@
             {% elif novel_excluded %}
                 <p class="meta">この小説は検索から除外されています（保存分を表示しています）</p>
             {% endif %}
+            <form class="favorite-form" action="/novel_favorites/toggle" method="post">
+                <input type="hidden" name="chapter_id" value="{{ chapter.id }}">
+                <button class="favorite-button{% if is_favorite %} favorite-active{% endif %}" type="submit" aria-pressed="{{ 'true' if is_favorite else 'false' }}">{{ '★ お気に入り' if is_favorite else '☆ お気に入り' }}</button>
+            </form>
             <div class="novel-body">
                 {% for paragraph in paragraphs %}
                     <p>{{ paragraph }}</p>
@@ -105,6 +109,28 @@
             });
         });
         applyReaderSettings();
+
+        // お気に入りトグル（画面遷移なしでボタンの状態を更新する）
+        document.querySelectorAll(".favorite-form").forEach((form) => {
+            form.addEventListener("submit", async (event) => {
+                event.preventDefault();
+                try {
+                    const response = await fetch(form.action, {
+                        method: "POST",
+                        body: new FormData(form),
+                        headers: { "X-Requested-With": "XMLHttpRequest" },
+                    });
+                    if (!response.ok) throw new Error(`favorite toggle failed: ${response.status}`);
+                    const data = await response.json();
+                    const button = form.querySelector(".favorite-button");
+                    button.classList.toggle("favorite-active", data.favorited);
+                    button.setAttribute("aria-pressed", data.favorited ? "true" : "false");
+                    button.textContent = data.favorited ? "★ お気に入り" : "☆ お気に入り";
+                } catch {
+                    alert("お気に入りの更新に失敗しました。");
+                }
+            });
+        });
 
         // 前の画面（検索結果など）に戻る。履歴がなければリンク先（トップ）をそのまま使う
         document.getElementById("back-link")?.addEventListener("click", (event) => {

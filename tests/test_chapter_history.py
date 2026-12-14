@@ -88,6 +88,22 @@ def test_chapter_page_lists_histories(monkeypatch, db_session):
     assert "サイトから削除されています".encode() not in response.data
 
 
+def test_chapter_page_shows_favorite_button(monkeypatch, db_session):
+    _seed(db_session)
+    from repositories.services.novel_favorite_service import NovelFavoriteService
+
+    NovelFavoriteService(db_session).toggle_chapter(1)
+    db_session.commit()
+    _use_synthetic_db(monkeypatch, db_session)
+    from app import app
+
+    response = app.test_client().get("/chapter/1")
+
+    assert response.status_code == 200
+    assert b'name="chapter_id" value="1"' in response.data
+    assert "★ お気に入り".encode() in response.data
+
+
 def test_chapter_page_shows_deleted_novel_badge(monkeypatch, db_session):
     _seed(db_session)
     _use_synthetic_db(monkeypatch, db_session)
