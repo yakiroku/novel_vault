@@ -95,6 +95,41 @@ class NovelFavoriteQueries:
         ).all()
         return [(name, count) for name, count in rows]
 
+    def list_chapter_favorite_authors_with_counts(self) -> list[tuple[str, int]]:
+        """章をお気に入り登録した著者と、その件数（章単位）を返す"""
+        rows = self.session.execute(
+            select(NovelModel.author, func.count(ChapterFavoriteModel.id))
+            .select_from(ChapterFavoriteModel)
+            .join(ChapterModel, ChapterModel.id == ChapterFavoriteModel.chapter_id)
+            .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
+            .filter(NovelModel.author != "")
+            .group_by(NovelModel.author)
+            .order_by(
+                func.count(ChapterFavoriteModel.id).desc(),
+                NovelModel.author.asc(),
+            )
+        ).all()
+        return [(author, count) for author, count in rows]
+
+    def list_novel_favorite_authors_with_counts(self) -> list[tuple[str, int]]:
+        """章をお気に入り登録した著者と、その件数（小説単位）を返す"""
+        rows = self.session.execute(
+            select(
+                NovelModel.author,
+                func.count(distinct(NovelModel.id)),
+            )
+            .select_from(ChapterFavoriteModel)
+            .join(ChapterModel, ChapterModel.id == ChapterFavoriteModel.chapter_id)
+            .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
+            .filter(NovelModel.author != "")
+            .group_by(NovelModel.author)
+            .order_by(
+                func.count(distinct(NovelModel.id)).desc(),
+                NovelModel.author.asc(),
+            )
+        ).all()
+        return [(author, count) for author, count in rows]
+
     def get_tags_by_chapter_ids(self, chapter_ids) -> dict[int, set[str]]:
         if not chapter_ids:
             return {}

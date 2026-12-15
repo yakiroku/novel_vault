@@ -106,7 +106,14 @@ def _local_format_label(source_url: str) -> str:
 def _extra_novel_filters(origin_filter: str, author_filter: str, favorites_only: bool):
     """対象範囲・著者名・お気に入りの絞り込み条件を返す"""
     conditions = []
-    if origin_filter == "local":
+    _site_by_origin = {
+        "nocturne": Site.NOCTURNE.value,
+        "pixiv": Site.PIXIV.value,
+        "kakuyomu": Site.KAKUYOMU.value,
+    }
+    if origin_filter in _site_by_origin:
+        conditions.append(NovelModel.site == _site_by_origin[origin_filter])
+    elif origin_filter == "local":
         conditions.append(NovelModel.site == Site.LOCAL.value)
     elif origin_filter == "web":
         conditions.append(NovelModel.site != Site.LOCAL.value)
@@ -231,7 +238,7 @@ def search():
         selected_targets = ["body"]
     # 対象範囲（すべて／Web／ローカル）と著者名・お気に入りの絞り込み
     origin_filter = request.values.get("origin", "all")
-    if origin_filter not in ("all", "web", "local"):
+    if origin_filter not in ("all", "web", "local", "nocturne", "pixiv", "kakuyomu"):
         origin_filter = "all"
     author_filter = request.values.get("author", "").strip()
     favorites_only = request.values.get("favorites") in ("1", "true", "on")
@@ -639,6 +646,7 @@ def search():
                         "novel_id": novel.id,
                         "title": novel.title,
                         "author": novel.author,
+                        "site": novel.site,
                         "tags": sorted(res["tags"]),
                         "chapter": chapter.title,
                         "paragraphs": res["paragraphs"],
@@ -730,6 +738,7 @@ def search():
                                 "novel_id": browse_novel.id,
                                 "title": browse_novel.title,
                                 "author": browse_novel.author,
+                                "site": browse_novel.site,
                                 "tags": browse_tag_names,
                                 "chapter": chapter.title,
                                 "paragraphs": [{"content": snippet}] if snippet else [],
@@ -1099,6 +1108,7 @@ def favorites():
                 search_terms, match_mode, favorite_tags_filter, sort_order, page, per_page, author_filter
             )
             all_favorite_tags = service.list_chapter_tags_with_novel_counts()
+            favorite_authors = service.list_novel_favorite_authors_with_counts()
         else:
             results, total_results = service.list_chapter_favorites(
                 search_terms,
@@ -1111,6 +1121,7 @@ def favorites():
                 author_filter,
             )
             all_favorite_tags = service.list_chapter_tags_with_counts()
+            favorite_authors = service.list_chapter_favorite_authors_with_counts()
 
     total_pages = ceil(total_results / per_page) if total_results else 0
     page_numbers, page_start, page_end = _pagination(
@@ -1133,6 +1144,7 @@ def favorites():
         tab=tab,
         novel_id_filter=novel_id_filter,
         author_filter=author_filter,
+        favorite_authors=favorite_authors,
     )
 
 def _split_display_paragraphs(text: str) -> list[str]:

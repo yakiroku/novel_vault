@@ -182,3 +182,16 @@ def test_pagination_shown_above_results(monkeypatch, db_session):
     data = response.data
     assert b"pagination-top" in data
     assert data.index(b"pagination-top") < data.index(b"result-list")
+
+
+def test_origin_pixiv_only_and_site_shown(monkeypatch, db_session):
+    _seed(db_session)
+    response = _search(monkeypatch, db_session, q="銀の鍵", origin="pixiv")
+    assert "Web小説B".encode() in response.data
+    assert "Web小説A".encode() not in response.data
+    assert "ローカル作品XYZ".encode() not in response.data
+    # 検索結果にサイト名が表示される
+    assert "サイト: pixiv".encode() in response.data
+    # 対象範囲はラジオのトグルボタンとして描画される
+    assert b'name="origin" value="pixiv" checked' in response.data
+    assert b'id="origin-filter"' not in response.data
