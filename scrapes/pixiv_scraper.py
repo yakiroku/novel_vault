@@ -13,7 +13,7 @@ from shared.schemas.chapter import Chapter
 from shared.schemas.chapter_content import ChapterContent
 from shared.schemas.novel_metadata import NovelMetadata
 from util.env_config_loader import EnvConfigLoader
-from util.text_normalize import has_foreign_language_tag
+from util.text_normalize import has_foreign_language_tag, has_simplified_chinese_only_char
 
 _SERIES_URL_RE = re.compile(r"/novel/series/(\d+)")
 _NOVEL_URL_RE = re.compile(r"(?:show\.php\?id=|/novel/)(\d+)")
@@ -222,6 +222,13 @@ class PixivScraper(NovelScraperInterface):
         if self._foreign_filter_enabled() and has_foreign_language_tag(work["tags"]):
             # 外国語版の作品は収集対象にしない（削除扱いになる）
             return None
+        if self._foreign_filter_enabled():
+            # 言語タグがない中国語作品もタイトルや各話タイトルの簡体字で判定する
+            texts = [work["title"], *work["tags"]]
+            if self._episodes:
+                texts.extend(ep.get("title") or "" for ep in self._episodes)
+            if any(has_simplified_chinese_only_char(text) for text in texts):
+                return None
         if not any(
             restrict in self._allowed_x_restricts()
             for restrict in work.get("x_restricts", [])

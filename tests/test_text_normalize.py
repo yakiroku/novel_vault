@@ -1,5 +1,6 @@
 from util.text_normalize import (
     has_foreign_language_tag,
+    has_simplified_chinese_only_char,
     is_duplicate_work,
     term_variants,
 )
@@ -43,6 +44,16 @@ def test_has_foreign_language_tag():
     assert has_foreign_language_tag(["한국어"])
     assert not has_foreign_language_tag(["区分1", "巨乳"])
     assert not has_foreign_language_tag([])
+
+
+def test_has_simplified_chinese_only_char():
+    # 言語タグがなくても簡体字の文字があれば中国語作品として判定する
+    assert has_simplified_chinese_only_char("黑丝堕落：网红妻的秘密奴役")
+    assert has_simplified_chinese_only_char("纹章与产品")
+    # 日本語の漢字だけのタイトルは判定しない
+    assert not has_simplified_chinese_only_char("黄金魔狼")
+    assert not has_simplified_chinese_only_char("調教の記録")
+    assert not has_simplified_chinese_only_char("銀の鍵の物語")
 
 
 def test_is_duplicate_work_rejects_different_author_or_title():

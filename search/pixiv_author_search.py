@@ -10,7 +10,7 @@ from search.novel_search_interface import NovelSearchInterface
 from shared.enums.site import Site
 from shared.schemas.novel_summary import NovelSummary
 from util.env_config_loader import EnvConfigLoader
-from util.text_normalize import has_foreign_language_tag
+from util.text_normalize import has_foreign_language_tag, has_simplified_chinese_only_char
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +113,10 @@ class PixivAuthorSearch(NovelSearchInterface):
                     for t in novel.get("tags") or []
                     if isinstance(t, dict)
                 ]
-                if foreign_filter_enabled and has_foreign_language_tag(tag_names):
+                if foreign_filter_enabled and (
+                    has_foreign_language_tag(tag_names)
+                    or has_simplified_chinese_only_char(novel.get("title") or "")
+                ):
                     continue
                 if novel.get("x_restrict") not in allowed_x_restricts:
                     continue
