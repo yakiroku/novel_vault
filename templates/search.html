@@ -74,15 +74,12 @@
             </div>
             {% if not novel_id %}
             <div class="targets">
-                <label for="origin-filter">対象範囲</label>
-                <select name="origin" id="origin-filter">
-                    <option value="all" {% if origin_filter == "all" %}selected{% endif %}>すべて</option>
-                    <option value="web" {% if origin_filter == "web" %}selected{% endif %}>Webのみ</option>
-                    <option value="local" {% if origin_filter == "local" %}selected{% endif %}>ローカルのみ</option>
-                    <option value="nocturne" {% if origin_filter == "nocturne" %}selected{% endif %}>ノクターンのみ</option>
-                    <option value="pixiv" {% if origin_filter == "pixiv" %}selected{% endif %}>pixivのみ</option>
-                    <option value="kakuyomu" {% if origin_filter == "kakuyomu" %}selected{% endif %}>カクヨムのみ</option>
-                </select>
+                <span class="targets-label" id="origin-label">対象範囲</span>
+                <div class="origin-toggle-group" role="radiogroup" aria-labelledby="origin-label">
+                    {% for value, label in [("all", "すべて"), ("web", "Webのみ"), ("local", "ローカルのみ"), ("nocturne", "ノクターンのみ"), ("pixiv", "pixivのみ"), ("kakuyomu", "カクヨムのみ")] %}
+                        <label class="origin-toggle"><input type="radio" name="origin" value="{{ value }}" {% if origin_filter == value %}checked{% endif %}>{{ label }}</label>
+                    {% endfor %}
+                </div>
                 <label class="check-label"><input type="checkbox" id="favorites-only" name="favorites" value="1" {% if favorites_only %}checked{% endif %}> お気に入りのみ</label>
                 <label for="author-filter">著者名で絞り込み</label>
                 <input type="text" id="author-filter" name="author" value="{{ author_filter }}" placeholder="著者名の一部">
@@ -337,7 +334,7 @@
             params.set("sort", document.getElementById("sort").value);
             params.set("match", document.getElementById("match-mode")?.value || "and");
             params.set("author", document.getElementById("author-filter")?.value || "");
-            params.set("origin", document.getElementById("origin-filter")?.value || "all");
+            params.set("origin", document.querySelector('input[name="origin"]:checked')?.value || "all");
             params.set("favorites", document.getElementById("favorites-only")?.checked ? "1" : "0");
             const url = `${location.pathname}?${params.toString()}`;
             const saved = loadSavedSearches();

@@ -180,3 +180,6 @@ def test_origin_pixiv_only_and_site_shown(monkeypatch, db_session):
     assert "ローカル作品XYZ".encode() not in response.data
     # 検索結果にサイト名が表示される
     assert "サイト: pixiv".encode() in response.data
+    # 対象範囲はラジオのトグルボタンとして描画される
+    assert b'name="origin" value="pixiv" checked' in response.data
+    assert b'id="origin-filter"' not in response.data
