@@ -576,6 +576,25 @@ pre {
     background: var(--accent-hover);
 }
 
+.clear-search-button {
+    font: inherit;
+    font-size: 0.9rem;
+    min-block-size: 48px;
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--border-light);
+    border-radius: 8px;
+    background: var(--surface);
+    cursor: pointer;
+}
+
+.clear-search-button:hover {
+    background: var(--surface-muted);
+}
+
+.search-form .search-row .save-search-button {
+    margin-block-start: 0;
+}
+
 /* 検索結果 */
 
 .result-list {

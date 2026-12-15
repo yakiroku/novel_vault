@@ -135,6 +135,26 @@ def test_advanced_conditions_collapsed_by_default(monkeypatch, db_session):
     )
 
 
+def test_save_search_button_near_search_field(monkeypatch, db_session):
+    _seed(db_session)
+    _use_synthetic_db(monkeypatch, db_session)
+    from app import app
+
+    response = app.test_client().get("/search", query_string={"q": "銀の鍵"})
+
+    assert response.status_code == 200
+    # 保存ボタンは検索欄の近くにあり、保存結果の通知欄がある
+    assert response.data.index(b'id="save-current-search"') < response.data.index(
+        b'id="advanced-search"'
+    )
+    assert b'id="save-search-feedback"' in response.data
+    assert b"showSavedSearchFeedback" in response.data
+    assert "すでに保存されています。".encode() in response.data
+    # よく使うキーワードは既存値を置き換えて入れる（タグ側の追加方式はそのまま）
+    assert b"input.value = keyword;" in response.data
+    assert b"${prefix}${tag}" in response.data
+
+
 @pytest.mark.parametrize(
     "query_string",
     [
