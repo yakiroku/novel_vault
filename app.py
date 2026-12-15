@@ -106,7 +106,14 @@ def _local_format_label(source_url: str) -> str:
 def _extra_novel_filters(origin_filter: str, author_filter: str, favorites_only: bool):
     """対象範囲・著者名・お気に入りの絞り込み条件を返す"""
     conditions = []
-    if origin_filter == "local":
+    _site_by_origin = {
+        "nocturne": Site.NOCTURNE.value,
+        "pixiv": Site.PIXIV.value,
+        "kakuyomu": Site.KAKUYOMU.value,
+    }
+    if origin_filter in _site_by_origin:
+        conditions.append(NovelModel.site == _site_by_origin[origin_filter])
+    elif origin_filter == "local":
         conditions.append(NovelModel.site == Site.LOCAL.value)
     elif origin_filter == "web":
         conditions.append(NovelModel.site != Site.LOCAL.value)
@@ -231,7 +238,7 @@ def search():
         selected_targets = ["body"]
     # 対象範囲（すべて／Web／ローカル）と著者名・お気に入りの絞り込み
     origin_filter = request.values.get("origin", "all")
-    if origin_filter not in ("all", "web", "local"):
+    if origin_filter not in ("all", "web", "local", "nocturne", "pixiv", "kakuyomu"):
         origin_filter = "all"
     author_filter = request.values.get("author", "").strip()
     favorites_only = request.values.get("favorites") in ("1", "true", "on")
@@ -639,6 +646,7 @@ def search():
                         "novel_id": novel.id,
                         "title": novel.title,
                         "author": novel.author,
+                        "site": novel.site,
                         "tags": sorted(res["tags"]),
                         "chapter": chapter.title,
                         "paragraphs": res["paragraphs"],
@@ -730,6 +738,7 @@ def search():
                                 "novel_id": browse_novel.id,
                                 "title": browse_novel.title,
                                 "author": browse_novel.author,
+                                "site": browse_novel.site,
                                 "tags": browse_tag_names,
                                 "chapter": chapter.title,
                                 "paragraphs": [{"content": snippet}] if snippet else [],
