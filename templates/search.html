@@ -53,7 +53,9 @@
             {% if not novel_id %}
             <button type="button" class="clear-search-button" id="clear-search-conditions">条件をクリア</button>
             {% endif %}
+            <button type="button" class="save-search-button" id="save-current-search">検索を保存</button>
         </div>
+        <p class="hint save-search-feedback" id="save-search-feedback" role="status" hidden></p>
         <div class="frequent-keywords" id="frequent-keywords" hidden>
             <span class="targets-label" id="frequent-keywords-label">よく使うキーワード</span>
             <ul class="chips" id="frequent-keyword-list" aria-labelledby="frequent-keywords-label"></ul>
@@ -86,6 +88,16 @@
                 <label class="check-label"><input type="checkbox" id="favorites-only" name="favorites" value="1" {% if favorites_only %}checked{% endif %}> お気に入りのみ</label>
                 <label for="author-filter">著者名で絞り込み</label>
                 <input type="text" id="author-filter" name="author" value="{{ author_filter }}" placeholder="著者名の一部">
+                {% if favorite_authors %}
+                <div class="favorite-tags-filter">
+                    <span class="targets-label" id="search-favorite-authors-label">お気に入り著者</span>
+                    <ul class="chips" aria-labelledby="search-favorite-authors-label">
+                        {% for author_name, count in favorite_authors %}
+                            <li><a class="chip{% if author_filter == author_name %} chip-active{% endif %}" href="/?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}&origin={{ origin_filter }}&author={% if author_filter != author_name %}{{ author_name | urlencode }}{% endif %}&favorites={{ 1 if favorites_only else 0 }}">{{ author_name }} ({{ count }})</a></li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% endif %}
             </div>
             <label for="tags">タグで絞り込み</label>
             <input type="text" id="tags" name="tags" value="{{ tags }}" aria-describedby="tags-help">
@@ -109,23 +121,11 @@
             <div class="saved-searches" id="saved-searches">
                 <span class="targets-label visually-hidden" id="saved-searches-label">よく使う検索</span>
                 <ul class="chips" id="saved-search-list" aria-labelledby="saved-searches-label"></ul>
-                <p class="hint" id="saved-search-empty">キーワードやタグを入力して「現在の検索を保存」を押すと、ワンクリックで再検索できるようここに残ります。ふだん使うキーワードは自動で「よく使うキーワード」に並びます。</p>
-                <button type="button" class="save-search-button" id="save-current-search">現在の検索を保存</button>
+                <p class="hint" id="saved-search-empty">キーワードやタグを入力して検索欄の「検索を保存」を押すと、ワンクリックで再検索できるようここに残ります。ふだん使うキーワードは自動で「よく使うキーワード」に並びます。</p>
             </div>
         </details>
     </form>
     </search>
-
-    {% if favorite_authors and not novel_id %}
-    <div class="favorite-tags-filter">
-        <span class="targets-label" id="search-favorite-authors-label">お気に入り著者</span>
-        <ul class="chips" aria-labelledby="search-favorite-authors-label">
-            {% for author_name, count in favorite_authors %}
-                <li><a class="chip{% if author_filter == author_name %} chip-active{% endif %}" href="/?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}&origin={{ origin_filter }}&author={% if author_filter != author_name %}{{ author_name | urlencode }}{% endif %}&favorites={{ 1 if favorites_only else 0 }}">{{ author_name }} ({{ count }})</a></li>
-            {% endfor %}
-        </ul>
-    </div>
-    {% endif %}
 
     {% set base_url = ("/search?novel_id=" ~ novel_id ~ "&") if novel_id else "?" %}
     {% if results %}
@@ -328,6 +328,7 @@
                 // 保存できない環境では何もしない
             }
         };
+        let savedSearchesRendered = false;
         const renderSavedSearches = () => {
             const listElement = document.getElementById("saved-search-list");
             const saved = loadSavedSearches();
@@ -339,6 +340,11 @@
                     ? `よく使う検索（${saved.length}件）`
                     : "よく使う検索";
             }
+            const details = document.getElementById("saved-search-details");
+            if (details && !savedSearchesRendered && saved.length > 0) {
+                details.open = true;
+            }
+            savedSearchesRendered = true;
             saved.forEach((preset, index) => {
                 const item = document.createElement("li");
                 item.className = "chip-item";
@@ -361,13 +367,28 @@
                 listElement.append(item);
             });
         };
+        let saveSearchFeedbackTimer = null;
+        const showSavedSearchFeedback = (message) => {
+            const feedback = document.getElementById("save-search-feedback");
+            if (!feedback) return;
+            feedback.textContent = message;
+            feedback.hidden = false;
+            if (saveSearchFeedbackTimer) clearTimeout(saveSearchFeedbackTimer);
+            saveSearchFeedbackTimer = setTimeout(() => {
+                feedback.hidden = true;
+            }, 3000);
+        };
         document.getElementById("save-current-search").addEventListener("click", () => {
             const keyword = document.getElementById("q").value.trim();
             const tags = (document.getElementById("tags")?.value || "").trim();
             if (!keyword && !tags) {
-                alert("キーワードかタグを入力してから保存してください。");
+                showSavedSearchFeedback("キーワードかタグを入力してから保存してください。");
+                document.getElementById("q")?.focus();
                 return;
             }
+            const author = (document.getElementById("author-filter")?.value || "").trim();
+            const origin = document.querySelector('input[name="origin"]:checked')?.value || "all";
+            const favoritesOnly = Boolean(document.getElementById("favorites-only")?.checked);
             const params = new URLSearchParams();
             const novelId = document.querySelector('input[name="novel_id"]');
             if (novelId) params.set("novel_id", novelId.value);
@@ -378,15 +399,33 @@
             });
             params.set("sort", document.getElementById("sort").value);
             params.set("match", document.getElementById("match-mode")?.value || "and");
-            params.set("author", document.getElementById("author-filter")?.value || "");
-            params.set("origin", document.querySelector('input[name="origin"]:checked')?.value || "all");
-            params.set("favorites", document.getElementById("favorites-only")?.checked ? "1" : "0");
+            params.set("author", author);
+            params.set("origin", origin);
+            params.set("favorites", favoritesOnly ? "1" : "0");
             const url = `${location.pathname}?${params.toString()}`;
+            const originLabels = {
+                web: "Webのみ",
+                local: "ローカルのみ",
+                nocturne: "ノクターンのみ",
+                pixiv: "pixivのみ",
+                kakuyomu: "カクヨムのみ",
+            };
+            const nameParts = [];
+            if (keyword) nameParts.push(keyword);
+            if (tags) nameParts.push(`タグ:${tags}`);
+            if (author) nameParts.push(`著者:${author}`);
+            if (originLabels[origin]) nameParts.push(originLabels[origin]);
+            if (favoritesOnly) nameParts.push("お気に入りのみ");
+            const name = nameParts.join(" / ");
             const saved = loadSavedSearches();
-            if (saved.some((preset) => preset.url === url)) return;
-            saved.push({ name: keyword || tags, url });
+            if (saved.some((preset) => preset.url === url)) {
+                showSavedSearchFeedback("すでに保存されています。");
+                return;
+            }
+            saved.push({ name, url });
             persistSavedSearches(saved);
             renderSavedSearches();
+            showSavedSearchFeedback(`保存しました: ${name}`);
         });
         renderSavedSearches();
 

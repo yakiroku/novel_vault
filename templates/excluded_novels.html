@@ -25,6 +25,18 @@
         </form>
     </search>
 
+    {% if favorite_authors %}
+    <div class="favorite-tags-filter">
+        <span class="targets-label" id="excluded-favorite-authors-label">お気に入り著者</span>
+        <ul class="chips" aria-labelledby="excluded-favorite-authors-label">
+            {% for author_name, count in favorite_authors %}
+                <li><a class="chip{% if keyword == author_name %} chip-active{% endif %}" href="/excluded_novels?q={% if keyword != author_name %}{{ author_name | urlencode }}{% endif %}">{{ author_name }} ({{ count }})</a></li>
+            {% endfor %}
+        </ul>
+        <p class="hint">クリックするとその著者で絞り込んで表示します。</p>
+    </div>
+    {% endif %}
+
     <section class="excluded-tags-admin">
         <h2>除外タグ</h2>
         <p class="meta">タグが部分一致する小説を自動で除外します。タグを削除しても、除外された小説は自動では復元されません（下の一覧から復元できます）。</p>

@@ -48,6 +48,17 @@
             <label for="author-filter">著者名で絞り込み</label>
             <input type="search" id="author-filter" name="author" value="{{ author_filter }}" placeholder="著者名の一部">
         </div>
+        {% if favorite_authors %}
+        <div class="favorite-tags-filter">
+            <span class="targets-label" id="favorite-authors-label">お気に入り著者</span>
+            <ul class="chips" aria-labelledby="favorite-authors-label">
+                {% for author_name, count in favorite_authors %}
+                    <li><button type="button" class="chip favorite-author-chip{% if author_filter == author_name %} chip-active{% endif %}" data-author="{{ author_name }}" aria-pressed="{{ 'true' if author_filter == author_name else 'false' }}">{{ author_name }} ({{ count }})</button></li>
+                {% endfor %}
+            </ul>
+            <p class="hint">クリックすると上の著者名欄に入ります。</p>
+        </div>
+        {% endif %}
         <span class="hint" id="q-help">空白で区切った複数の語を検索できます（ひらがな・カタカナの表記ゆれにも対応します）。タイトル・著者・章タイトル・本文から検索します。</span>
     </form>
     </search>
@@ -75,18 +86,6 @@
             {% endfor %}
         </ul>
     </div>
-
-    {% if favorite_authors %}
-    <div class="favorite-tags-filter">
-        <span class="targets-label" id="favorite-authors-label">著者名</span>
-        <ul class="chips" aria-labelledby="favorite-authors-label">
-            {% for author_name, count in favorite_authors %}
-                <li><button type="button" class="chip favorite-author-chip{% if author_filter == author_name %} chip-active{% endif %}" data-author="{{ author_name }}" aria-pressed="{{ 'true' if author_filter == author_name else 'false' }}">{{ author_name }} ({{ count }})</button></li>
-            {% endfor %}
-        </ul>
-        <p class="hint">クリックすると上の著者名欄に入ります。</p>
-    </div>
-    {% endif %}
 
     {% if total_results %}
         <p class="total">全{{ total_results }}件中 {{ page_start }}〜{{ page_end }}件</p>

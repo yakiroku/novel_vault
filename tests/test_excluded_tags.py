@@ -1,11 +1,13 @@
 from contextlib import contextmanager
 from datetime import datetime
 
+from models.chapter_model import ChapterModel
 from models.excluded_tag_model import ExcludedTagModel
 from models.novel_model import NovelModel
 from models.novel_tag_model import NovelTagModel
 from models.tag_model import TagModel
 from repositories.services.excluded_tag_service import ExcludedTagService
+from repositories.services.novel_favorite_service import NovelFavoriteService
 from repositories.services.novel_service import NovelService
 from settings import LOCAL_TZ
 
@@ -157,3 +159,37 @@ def test_excluded_novels_page_shows_reasons_and_manages_tags(monkeypatch, db_ses
     db_session.commit()
     assert db_session.query(ExcludedTagModel).filter_by(name="近親").count() == 0
     assert db_session.get(NovelModel, 1).excluded is True
+
+
+def test_excluded_novels_page_favorite_author_chips(monkeypatch, db_session):
+    first = _novel(1, "甲の除外小説")
+    first.author = "著者甲"
+    second = _novel(2, "乙の除外小説")
+    second.author = "著者乙"
+    db_session.add_all(
+        [
+            first,
+            second,
+            ChapterModel(
+                id=1, novel_id=1, title="第1話",
+                source_url="https://example.com/n1/1/", posted_at=BASE_TIME,
+            ),
+        ]
+    )
+    db_session.commit()
+    NovelFavoriteService(db_session).toggle_chapter(1)
+    db_session.commit()
+    _use_synthetic_db(monkeypatch, db_session)
+    from app import app
+
+    client = app.test_client()
+    response = client.get("/excluded_novels")
+    assert response.status_code == 200
+    # お気に入り著者のチップが出て、クリックでその著者だけに絞り込める
+    assert "お気に入り著者".encode() in response.data
+    assert b"/excluded_novels?q=%E8%91%97%E8%80%85%E7%94%B2" in response.data
+
+    filtered = client.get("/excluded_novels", query_string={"q": "著者甲"})
+    assert "甲の除外小説".encode() in filtered.data
+    assert "乙の除外小説".encode() not in filtered.data
+    assert b"chip chip-active" in filtered.data

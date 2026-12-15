@@ -591,6 +591,10 @@ pre {
     background: var(--surface-muted);
 }
 
+.search-form .search-row .save-search-button {
+    margin-block-start: 0;
+}
+
 /* 検索結果 */
 
 .result-list {

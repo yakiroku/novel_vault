@@ -1388,6 +1388,9 @@ def excluded_novels():
         )
         excluded_tag_service = ExcludedTagService(session)
         excluded_tags = excluded_tag_service.get_all()
+        favorite_authors = (
+            NovelFavoriteService(session).list_chapter_favorite_authors_with_counts()
+        )
         # 各小説について、現在の除外タグに一致する理由（あれば）を求める
         excluded_reasons: dict[int, str | None] = {}
         for novel in novels:
@@ -1413,6 +1416,7 @@ def excluded_novels():
         total_results=total_results,
         excluded_tags=excluded_tags,
         excluded_reasons=excluded_reasons,
+        favorite_authors=favorite_authors,
     )
 
 
