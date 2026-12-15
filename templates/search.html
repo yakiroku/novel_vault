@@ -113,7 +113,28 @@
     </form>
     </search>
 
+    {% set base_url = ("/search?novel_id=" ~ novel_id ~ "&") if novel_id else "?" %}
     {% if results %}
+        {% if total_pages > 1 %}
+        <nav class="pagination pagination-top" aria-label="ページ送り">
+            <p class="total">全{{ total_results }}件中 {{ page_start }}〜{{ page_end }}件</p>
+            {% if current_page > 1 %}
+                <a class="page-link" href="{{ base_url }}q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}&origin={{ origin_filter }}&author={{ author_filter | urlencode }}&favorites={{ 1 if favorites_only else 0 }}&page={{ current_page - 1 }}">前のページ</a>
+            {% endif %}
+            {% for item in page_numbers %}
+                {% if item is none %}
+                    <span class="ellipsis" aria-hidden="true">…</span>
+                {% elif item == current_page %}
+                    <span class="current" aria-current="page">{{ item }}</span>
+                {% else %}
+                    <a class="page-link" href="{{ base_url }}q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}&origin={{ origin_filter }}&author={{ author_filter | urlencode }}&favorites={{ 1 if favorites_only else 0 }}&page={{ item }}">{{ item }}</a>
+                {% endif %}
+            {% endfor %}
+            {% if current_page < total_pages %}
+                <a class="page-link" href="{{ base_url }}q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}&origin={{ origin_filter }}&author={{ author_filter | urlencode }}&favorites={{ 1 if favorites_only else 0 }}&page={{ current_page + 1 }}">次のページ</a>
+            {% endif %}
+        </nav>
+        {% endif %}
         <div class="result-list">
             {% for result in results %}
                 <article class="result-card" data-novel-id="{{ result.novel_id }}">

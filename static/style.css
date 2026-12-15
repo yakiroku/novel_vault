@@ -1114,19 +1114,32 @@ mark {
 
 .pagination {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
     margin-block-start: 1.5rem;
+    padding-block-end: 0.25rem;
+}
+
+.pagination-top {
+    margin-block-start: 0;
+    margin-block-end: 1rem;
 }
 
 .pagination .total {
-    inline-size: 100%;
-    margin: 0 0 0.25rem;
-    text-align: center;
+    margin: 0;
+    white-space: nowrap;
     color: var(--text-muted);
     font-size: 0.9rem;
+}
+
+.pagination .page-link,
+.pagination .current,
+.pagination .ellipsis,
+.pagination .page-jump {
+    flex: none;
 }
 
 .pagination .page-link,
