@@ -182,6 +182,17 @@ def test_foreign_language_novel_metadata_returns_none():
     assert scraper.fetch_novel_metadata() is None
 
 
+def test_chinese_title_novel_metadata_returns_none():
+    # 言語タグがなくてもタイトルが中国語（簡体字）の作品は収集対象にしない
+    api = FakePixivAPI()
+    api.detail["title"] = "黑丝堕落：网红妻的秘密奴役"
+    api.detail["tags"] = [{"name": "合成"}]
+    scraper = PixivScraper(
+        _novel("https://www.pixiv.net/novel/show.php?id=111"), api=api
+    )
+    assert scraper.fetch_novel_metadata() is None
+
+
 class ExpiringAuthAPI(FakePixivAPI):
     def __init__(self):
         super().__init__()

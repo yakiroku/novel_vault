@@ -62,6 +62,17 @@ def has_foreign_language_tag(tag_names: list[str]) -> bool:
     return False
 
 
+# 日本語では通常使わない簡体字の文字（言語タグがない中国語作品の検出用）
+SIMPLIFIED_CHINESE_ONLY_CHARS = frozenset(
+    "这发开关门长马龙书读语议讲评识该详调剧黑丝络线经统爱听说谁哪怎时进远迟师医历厂压围场坏块坚报复属岛岭岁厉厨县创产仅争从仓亿侠侣侦侧候俭偿储团图圆圣坛忧怀态达军轻红绿蓝紧终绍继续练组细简欢恶严乐节亲观规觉摇扩损无额颜频颗矿确离种积稳竞筑题类写个为们热丽艳单吴选猎饮沦"
+)
+
+
+def has_simplified_chinese_only_char(text: str) -> bool:
+    """日本語では通常使わない簡体字の文字を含むか判定する"""
+    return any(char in SIMPLIFIED_CHINESE_ONLY_CHARS for char in text)
+
+
 def normalize_work_key_part(text: str) -> str:
     """
     作品の重複判定用にタイトル等を正規化する。
