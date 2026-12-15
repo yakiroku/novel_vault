@@ -93,7 +93,7 @@
                     <span class="targets-label" id="search-favorite-authors-label">お気に入り著者</span>
                     <ul class="chips" aria-labelledby="search-favorite-authors-label">
                         {% for author_name, count in favorite_authors %}
-                            <li><a class="chip{% if author_filter == author_name %} chip-active{% endif %}" href="/?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}&origin={{ origin_filter }}&author={% if author_filter != author_name %}{{ author_name | urlencode }}{% endif %}&favorites={{ 1 if favorites_only else 0 }}">{{ author_name }} ({{ count }})</a></li>
+                            <li><button type="button" class="chip favorite-author-chip{% if author_filter == author_name %} chip-active{% endif %}" data-author="{{ author_name }}" aria-pressed="{{ 'true' if author_filter == author_name else 'false' }}">{{ author_name }} ({{ count }})</button></li>
                         {% endfor %}
                     </ul>
                 </div>
@@ -722,12 +722,10 @@
             history.sort((a, b) => b.count - a.count || b.lastUsed - a.lastUsed);
             persistKeywordHistory(history.slice(0, MAX_KEYWORD_HISTORY));
         };
-        const appendKeywordToInput = (keyword) => {
+        const setKeywordInput = (keyword) => {
             const input = document.getElementById("q");
             if (!input || !keyword) return;
-            input.value = input.value.trim()
-                ? `${input.value.trimEnd()} ${keyword}`
-                : keyword;
+            input.value = keyword;
         };
         const renderFrequentKeywords = () => {
             const wrapper = document.getElementById("frequent-keywords");
@@ -745,7 +743,7 @@
                 link.className = "chip";
                 link.textContent = entry.keyword;
                 link.addEventListener("click", () => {
-                    appendKeywordToInput(entry.keyword);
+                    setKeywordInput(entry.keyword);
                     recordKeyword(entry.keyword);
                 });
                 const remove = document.createElement("button");
@@ -794,6 +792,21 @@
             qInput?.focus();
         };
         document.getElementById("clear-search-conditions")?.addEventListener("click", clearSearchConditions);
+        // お気に入り著者チップは著者名欄への入力だけを行う（よく使うキーワードチップと同じ）
+        document.querySelectorAll(".favorite-author-chip").forEach((chip) => {
+            chip.addEventListener("click", () => {
+                const input = document.getElementById("author-filter");
+                if (!input) return;
+                const author = chip.dataset.author || "";
+                const isActive = input.value === author;
+                input.value = isActive ? "" : author;
+                document.querySelectorAll(".favorite-author-chip").forEach((other) => {
+                    const on = !isActive && other === chip;
+                    other.classList.toggle("chip-active", on);
+                    other.setAttribute("aria-pressed", String(on));
+                });
+            });
+        });
         renderFrequentKeywords();
     </script>
 </body>

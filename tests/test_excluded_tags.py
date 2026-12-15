@@ -185,9 +185,10 @@ def test_excluded_novels_page_favorite_author_chips(monkeypatch, db_session):
     client = app.test_client()
     response = client.get("/excluded_novels")
     assert response.status_code == 200
-    # お気に入り著者のチップが出て、クリックでその著者だけに絞り込める
+    # お気に入り著者のチップが出る（クリックで検索欄に入れるだけ）
     assert "お気に入り著者".encode() in response.data
-    assert b"/excluded_novels?q=%E8%91%97%E8%80%85%E7%94%B2" in response.data
+    assert 'data-author="著者甲"'.encode() in response.data
+    assert b"favorite-author-chip" in response.data
 
     filtered = client.get("/excluded_novels", query_string={"q": "著者甲"})
     assert "甲の除外小説".encode() in filtered.data

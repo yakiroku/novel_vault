@@ -150,6 +150,9 @@ def test_save_search_button_near_search_field(monkeypatch, db_session):
     assert b'id="save-search-feedback"' in response.data
     assert b"showSavedSearchFeedback" in response.data
     assert "すでに保存されています。".encode() in response.data
+    # よく使うキーワードは既存値を置き換えて入れる（タグ側の追加方式はそのまま）
+    assert b"input.value = keyword;" in response.data
+    assert b"${prefix}${tag}" in response.data
 
 
 @pytest.mark.parametrize(

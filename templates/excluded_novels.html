@@ -30,10 +30,10 @@
         <span class="targets-label" id="excluded-favorite-authors-label">お気に入り著者</span>
         <ul class="chips" aria-labelledby="excluded-favorite-authors-label">
             {% for author_name, count in favorite_authors %}
-                <li><a class="chip{% if keyword == author_name %} chip-active{% endif %}" href="/excluded_novels?q={% if keyword != author_name %}{{ author_name | urlencode }}{% endif %}">{{ author_name }} ({{ count }})</a></li>
+                <li><button type="button" class="chip favorite-author-chip{% if keyword == author_name %} chip-active{% endif %}" data-author="{{ author_name }}" aria-pressed="{{ 'true' if keyword == author_name else 'false' }}">{{ author_name }} ({{ count }})</button></li>
             {% endfor %}
         </ul>
-        <p class="hint">クリックするとその著者で絞り込んで表示します。</p>
+        <p class="hint">クリックすると上の検索欄に入ります。検索ボタンで絞り込めます。</p>
     </div>
     {% endif %}
 
@@ -123,5 +123,23 @@
             </form>
         </nav>
     {% endif %}
+
+    <script>
+        // お気に入り著者チップは検索欄への入力だけを行う
+        document.querySelectorAll(".favorite-author-chip").forEach((chip) => {
+            chip.addEventListener("click", () => {
+                const input = document.getElementById("q");
+                if (!input) return;
+                const author = chip.dataset.author || "";
+                const isActive = input.value === author;
+                input.value = isActive ? "" : author;
+                document.querySelectorAll(".favorite-author-chip").forEach((other) => {
+                    const on = !isActive && other === chip;
+                    other.classList.toggle("chip-active", on);
+                    other.setAttribute("aria-pressed", String(on));
+                });
+            });
+        });
+    </script>
 </body>
 </html>

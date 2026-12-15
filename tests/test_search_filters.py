@@ -134,7 +134,7 @@ def test_popular_tag_chip_is_input_only_button(monkeypatch, db_session):
     # よく使うタグはリンクではなく入力欄へ追加するボタンで、キーワードチップも同様
     assert b"popular-tag-chip" in response.data
     assert 'data-tag="タグA"'.encode() in response.data
-    assert b"appendKeywordToInput" in response.data
+    assert b"setKeywordInput" in response.data
 
 
 def test_sort_novel_id_desc_then_posted_asc(monkeypatch, db_session):
@@ -258,18 +258,18 @@ def test_search_page_favorite_author_chips_and_clear_button(monkeypatch, db_sess
     db_session.commit()
     response = _search(monkeypatch, db_session, q="銀の鍵")
     data = response.data
-    # お気に入り著者のチップが検索画面にも出る
+    # お気に入り著者のチップが検索画面にも出る（クリックで著者名欄に入れるだけ）
     assert "お気に入り著者".encode() in data
-    assert b"&author=%E8%91%97%E8%80%85%E4%B9%99&favorites=" in data
+    assert 'data-author="著者乙"'.encode() in data
+    assert b"favorite-author-chip" in data
     # 検索条件をクリアするボタンがある
     assert b'id="clear-search-conditions"' in data
     assert "条件をクリア".encode() in data
     assert b"clearSearchConditions" in data
 
-    # 絞り込み中の著者のチップは選択状態になり、再クリックで外せるリンクになる
+    # 絞り込み中の著者のチップは選択状態になる
     filtered = _search(monkeypatch, db_session, q="銀の鍵", author="著者乙")
     assert b"chip chip-active" in filtered.data
-    assert b"&author=&favorites=" in filtered.data
 
 
 def test_author_page_lists_novels_by_author(monkeypatch, db_session):
