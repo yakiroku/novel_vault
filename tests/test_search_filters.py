@@ -198,10 +198,11 @@ def test_origin_pixiv_only_and_site_shown(monkeypatch, db_session):
     # トグルを切り替えた時点で検索が送信される
     assert b"'.origin-toggle input[name=\"origin\"]'" in response.data
     assert b"requestSubmit" in response.data
-    # 著者名は新しいウィンドウで著者絞り込み検索を開くリンクになる
+    # 著者名は新しいウィンドウで著者の小説一覧を開くリンクになる
+    assert "著者の小説一覧: 著者乙".encode() in response.data
+    assert b"/author?author=%E8%91%97%E8%80%85%E4%B9%99" in response.data
+    # あわせてキーワードなど他の条件を維持した絞り込み検索も選べる
     assert "著者名で絞り込む: 著者乙".encode() in response.data
-    assert b"author=%E8%91%97%E8%80%85%E4%B9%99" in response.data
-    # キーワードなど他の検索条件も維持される
     assert b"/?q=%E9%8A%80%E3%81%AE%E9%8D%B5" in response.data
     assert b"&origin=pixiv&author=" in response.data
 
@@ -249,3 +250,25 @@ def test_many_tags_collapsed_after_five(monkeypatch, db_session):
     assert "合成タグ7".encode() in card[overflow_index:]
     # 章リンクにはキーワードが引き継がれる
     assert b"/chapter/1?q=" in data
+
+
+def test_author_page_lists_novels_by_author(monkeypatch, db_session):
+    _seed(db_session)
+    db_session.add(
+        NovelModel(
+            id=9, title="除外済み小説", author="著者乙", description="", site="pixiv",
+            source_url="https://example.com/excluded/", last_posted_at=BASE_TIME,
+            excluded=True,
+        )
+    )
+    db_session.commit()
+    _use_synthetic_db(monkeypatch, db_session)
+    from app import app
+
+    response = app.test_client().get("/author", query_string={"author": "著者乙"})
+    assert response.status_code == 200
+    assert "Web小説B".encode() in response.data
+    assert "ローカル作品XYZ".encode() in response.data
+    assert "Web小説A".encode() not in response.data
+    assert "除外済み小説".encode() not in response.data
+    assert "章数: 1章".encode() in response.data

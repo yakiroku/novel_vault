@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% if author_name %}{{ author_name }} の小説一覧{% else %}著者の小説一覧{% endif %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    {% set menu_page = "search" %}
+    {% include "_header.html" %}
+
+    <h1 class="page-title">{% if author_name %}著者「{{ author_name }}」の小説一覧{% else %}著者の小説一覧{% endif %}</h1>
+
+    {% if author_name %}
+        {% if results %}
+            <p class="meta">全{{ total_results }}件中 {{ page_start }}〜{{ page_end }}件</p>
+            <div class="result-list">
+                {% for result in results %}
+                    <article class="result-card">
+                        <h2><a href="/search?novel_id={{ result.novel.id }}" target="_blank" rel="noopener">{{ result.novel.title }}<span class="visually-hidden">（新しいタブで開く）</span></a></h2>
+                        <p class="meta">著者: {{ result.novel.author }} ／ サイト: {{ result.novel.site }}</p>
+                        {% if result.tags %}
+                            <ul class="tags" aria-label="タグ">
+                                {% for tag_name in result.tags[:5] %}
+                                    <li class="tag">{{ tag_name }}</li>
+                                {% endfor %}
+                            </ul>
+                            {% if result.tags|length > 5 %}
+                                <details class="tag-overflow">
+                                    <summary>ほか{{ result.tags|length - 5 }}件のタグ</summary>
+                                    <ul class="tags" aria-label="残りのタグ">
+                                        {% for tag_name in result.tags[5:] %}
+                                            <li class="tag">{{ tag_name }}</li>
+                                        {% endfor %}
+                                    </ul>
+                                </details>
+                            {% endif %}
+                        {% endif %}
+                        <p class="meta">章数: {{ result.chapter_count }}章 ／ 最終投稿: {{ result.last_posted_at }}</p>
+                    </article>
+                {% endfor %}
+            </div>
+
+            {% if total_pages > 1 %}
+            <nav class="pagination" aria-label="ページ送り">
+                {% if current_page > 1 %}
+                    <a class="page-link" href="/author?author={{ author_name | urlencode }}&page={{ current_page - 1 }}">前のページ</a>
+                {% endif %}
+                {% for item in page_numbers %}
+                    {% if item is none %}
+                        <span class="ellipsis" aria-hidden="true">…</span>
+                    {% elif item == current_page %}
+                        <span class="current" aria-current="page">{{ item }}</span>
+                    {% else %}
+                        <a class="page-link" href="/author?author={{ author_name | urlencode }}&page={{ item }}">{{ item }}</a>
+                    {% endif %}
+                {% endfor %}
+                {% if current_page < total_pages %}
+                    <a class="page-link" href="/author?author={{ author_name | urlencode }}&page={{ current_page + 1 }}">次のページ</a>
+                {% endif %}
+            </nav>
+            {% endif %}
+        {% else %}
+            <p class="search-hint">この著者の小説は見つかりませんでした。</p>
+        {% endif %}
+    {% else %}
+        <p class="search-hint">著者が指定されていません。</p>
+    {% endif %}
+</body>
+</html>

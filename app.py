@@ -1275,6 +1275,95 @@ def show_chapter_history(id, history_id):
         next_history_id=next_history_id[0] if next_history_id else None,
     )
 
+@app.route("/author")
+def author_novels():
+    """著者名に一致する小説の一覧を表示する"""
+    author_name = request.values.get("author", "").strip()
+    try:
+        page = int(request.values.get("page", 1))
+    except ValueError:
+        page = 1
+    if page < 1:
+        page = 1
+
+    results = []
+    total_results = 0
+    total_pages = 0
+    with DBSessionManager.session() as session:
+        per_page = _results_per_page(session)
+        if author_name:
+            stale_ids = _stale_duplicate_ids(session)
+            filters = [
+                NovelModel.author == author_name,
+                NovelModel.excluded == False,
+                NovelModel.deleted == False,
+            ]
+            if stale_ids:
+                filters.append(NovelModel.id.notin_(stale_ids))
+            total_results = (
+                session.execute(
+                    select(func.count(NovelModel.id)).where(*filters)
+                ).scalar()
+                or 0
+            )
+            total_pages = ceil(total_results / per_page) if total_results else 0
+            novels = (
+                session.execute(
+                    select(NovelModel)
+                    .where(*filters)
+                    .order_by(desc(NovelModel.last_posted_at), desc(NovelModel.id))
+                    .limit(per_page)
+                    .offset((page - 1) * per_page)
+                )
+                .scalars()
+                .all()
+            )
+            novel_ids = [novel.id for novel in novels]
+            chapter_counts: dict[int, int] = {}
+            tags_by_novel: dict[int, list[str]] = {}
+            if novel_ids:
+                chapter_counts = {
+                    novel_id: count
+                    for novel_id, count in session.execute(
+                        select(ChapterModel.novel_id, func.count(ChapterModel.id))
+                        .where(ChapterModel.novel_id.in_(novel_ids))
+                        .group_by(ChapterModel.novel_id)
+                    ).all()
+                }
+                for novel_id, tag_name in session.execute(
+                    select(NovelTagModel.novel_id, TagModel.name)
+                    .join(TagModel, TagModel.id == NovelTagModel.tag_id)
+                    .where(NovelTagModel.novel_id.in_(novel_ids))
+                ).all():
+                    tags_by_novel.setdefault(novel_id, []).append(tag_name)
+            results = [
+                {
+                    "novel": novel,
+                    "chapter_count": chapter_counts.get(novel.id, 0),
+                    "tags": sorted(tags_by_novel.get(novel.id, [])),
+                    "last_posted_at": novel.last_posted_at.strftime("%Y-%m-%d %H:%M")
+                    if novel.last_posted_at
+                    else "",
+                }
+                for novel in novels
+            ]
+        page_numbers, page_start, page_end = _pagination(
+            page, total_pages, total_results, per_page
+        )
+
+    return render_template(
+        "author.html",
+        author_name=author_name,
+        results=results,
+        total_results=total_results,
+        total_pages=total_pages,
+        current_page=page,
+        page_numbers=page_numbers,
+        page_start=page_start,
+        page_end=page_end,
+    )
+
+
 @app.route("/excluded_novels")
 def excluded_novels():
     """
