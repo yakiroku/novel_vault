@@ -703,6 +703,12 @@
         document.querySelector("form.search-form")?.addEventListener("submit", () => {
             recordKeyword(document.getElementById("q").value);
         });
+        // 対象範囲のトグルは切り替えた時点で検索を実行する
+        document.querySelectorAll('.origin-toggle input[name="origin"]').forEach((radio) => {
+            radio.addEventListener("change", () => {
+                radio.closest("form")?.requestSubmit();
+            });
+        });
         renderFrequentKeywords();
     </script>
 </body>

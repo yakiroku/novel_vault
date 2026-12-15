@@ -195,3 +195,28 @@ def test_origin_pixiv_only_and_site_shown(monkeypatch, db_session):
     # 対象範囲はラジオのトグルボタンとして描画される
     assert b'name="origin" value="pixiv" checked' in response.data
     assert b'id="origin-filter"' not in response.data
+    # トグルを切り替えた時点で検索が送信される
+    assert b"'.origin-toggle input[name=\"origin\"]'" in response.data
+    assert b"requestSubmit" in response.data
+
+
+def test_origin_nocturne_and_kakuyomu_only(monkeypatch, db_session):
+    _seed(db_session)
+    db_session.add_all(
+        [
+            NovelModel(
+                id=4, title="カクヨム小説C", author="著者丙", description="", site="カクヨム",
+                source_url="https://kakuyomu.example.invalid/works/1", last_posted_at=BASE_TIME,
+            ),
+            ChapterModel(id=4, novel_id=4, title="第1話", source_url="https://kakuyomu.example.invalid/works/1/episodes/1", posted_at=BASE_TIME),
+            ParagraphModel(chapter_id=4, content="銀の鍵が光った。"),
+        ]
+    )
+    db_session.commit()
+    nocturne = _search(monkeypatch, db_session, q="銀の鍵", origin="nocturne")
+    assert "Web小説A".encode() in nocturne.data
+    assert "Web小説B".encode() not in nocturne.data
+    assert "カクヨム小説C".encode() not in nocturne.data
+    kakuyomu = _search(monkeypatch, db_session, q="銀の鍵", origin="kakuyomu")
+    assert "カクヨム小説C".encode() in kakuyomu.data
+    assert "Web小説A".encode() not in kakuyomu.data
