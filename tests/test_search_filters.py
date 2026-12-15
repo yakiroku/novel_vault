@@ -170,3 +170,15 @@ def test_sort_novel_id_desc_then_posted_asc(monkeypatch, db_session):
     assert data.index("Bの先の章".encode()) < data.index("Bの後の章".encode())
     assert data.index("Bの後の章".encode()) < data.index("Aの先の章".encode())
     assert data.index("Aの先の章".encode()) < data.index("Aの後の章".encode())
+
+
+def test_pagination_shown_above_results(monkeypatch, db_session):
+    _seed(db_session)
+    from repositories.services.app_setting_service import AppSettingService
+
+    AppSettingService(db_session).set_many({"results_per_page": "2"})
+    db_session.commit()
+    response = _search(monkeypatch, db_session, q="銀の鍵", sort="desc")
+    data = response.data
+    assert b"pagination-top" in data
+    assert data.index(b"pagination-top") < data.index(b"result-list")
