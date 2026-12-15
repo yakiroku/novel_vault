@@ -139,7 +139,7 @@
             {% for result in results %}
                 <article class="result-card" data-novel-id="{{ result.novel_id }}">
                     <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}&origin={{ origin_filter }}&author={{ author_filter | urlencode }}&favorites={{ 1 if favorites_only else 0 }}" target="_blank" rel="noopener">{{ result.title }}<span class="visually-hidden">（新しいタブで開く）</span></a></h2>
-                    <p class="meta">著者: {% if result.author %}<a href="/author?author={{ result.author | urlencode }}" target="_blank" rel="noopener" aria-label="著者の小説一覧: {{ result.author }}">{{ result.author }}</a>{% else %}{{ result.author }}{% endif %} ／ サイト: {{ result.site }}</p>
+                    <p class="meta">著者: {% if result.author %}<a href="/author?author={{ result.author | urlencode }}" target="_blank" rel="noopener" aria-label="著者の小説一覧: {{ result.author }}">{{ result.author }}</a>（<a href="/?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}&origin={{ origin_filter }}&author={{ result.author | urlencode }}&favorites={{ 1 if favorites_only else 0 }}" target="_blank" rel="noopener" aria-label="著者名で絞り込む: {{ result.author }}">絞り込み検索</a>）{% else %}{{ result.author }}{% endif %} ／ サイト: {{ result.site }}</p>
                     {% if result.tags %}
                         <ul class="tags" aria-label="タグ">
                             {% for tag_name in result.tags[:5] %}

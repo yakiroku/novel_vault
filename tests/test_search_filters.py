@@ -201,6 +201,10 @@ def test_origin_pixiv_only_and_site_shown(monkeypatch, db_session):
     # 著者名は新しいウィンドウで著者の小説一覧を開くリンクになる
     assert "著者の小説一覧: 著者乙".encode() in response.data
     assert b"/author?author=%E8%91%97%E8%80%85%E4%B9%99" in response.data
+    # あわせてキーワードなど他の条件を維持した絞り込み検索も選べる
+    assert "著者名で絞り込む: 著者乙".encode() in response.data
+    assert b"/?q=%E9%8A%80%E3%81%AE%E9%8D%B5" in response.data
+    assert b"&origin=pixiv&author=" in response.data
 
 
 def test_origin_nocturne_and_kakuyomu_only(monkeypatch, db_session):
