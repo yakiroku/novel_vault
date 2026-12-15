@@ -173,6 +173,9 @@ def test_favorites_page_author_filter(monkeypatch, db_session):
     assert response.status_code == 200
     assert "甲の小説".encode() in response.data
     assert "乙の小説".encode() not in response.data
+    # お気に入り登録済みの著者がチップとして表示される
+    assert 'data-author="著者甲"'.encode() in response.data
+    assert 'data-author="著者乙"'.encode() in response.data
 
     works = client.get("/favorites?tab=works&author=著者乙")
     assert "乙の小説".encode() in works.data
