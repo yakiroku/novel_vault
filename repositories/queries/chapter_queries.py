@@ -63,9 +63,12 @@ class ChapterQueries:
 
             paragragh_service.delete_by_chapter_id(chapter_id=chapter.id)
 
-        # 章のテキストを50文字ごとに分割してParagraphModelに格納
+        # 章のテキストを500文字ごとに分割してParagraphModelに格納する
+        # 区切り文字が見つからない長文でも分割できるよう、最後に空文字を入れる
         text_splitter = RecursiveCharacterTextSplitter(
-            chunk_size=500, chunk_overlap=0, separators=["。", "、", "．", "！", "？", "・"]
+            chunk_size=500,
+            chunk_overlap=0,
+            separators=["。", "、", "．", "！", "？", "・", ""],
         )
         paragraphs = text_splitter.split_text(content)
         # model = SentenceTransformerSingleton.get_model()
