@@ -170,3 +170,13 @@ def test_sort_novel_id_desc_then_posted_asc(monkeypatch, db_session):
     assert data.index("Bの先の章".encode()) < data.index("Bの後の章".encode())
     assert data.index("Bの後の章".encode()) < data.index("Aの先の章".encode())
     assert data.index("Aの先の章".encode()) < data.index("Aの後の章".encode())
+
+
+def test_origin_pixiv_only_and_site_shown(monkeypatch, db_session):
+    _seed(db_session)
+    response = _search(monkeypatch, db_session, q="銀の鍵", origin="pixiv")
+    assert "Web小説B".encode() in response.data
+    assert "Web小説A".encode() not in response.data
+    assert "ローカル作品XYZ".encode() not in response.data
+    # 検索結果にサイト名が表示される
+    assert "サイト: pixiv".encode() in response.data

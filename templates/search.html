@@ -79,6 +79,9 @@
                     <option value="all" {% if origin_filter == "all" %}selected{% endif %}>すべて</option>
                     <option value="web" {% if origin_filter == "web" %}selected{% endif %}>Webのみ</option>
                     <option value="local" {% if origin_filter == "local" %}selected{% endif %}>ローカルのみ</option>
+                    <option value="nocturne" {% if origin_filter == "nocturne" %}selected{% endif %}>ノクターンのみ</option>
+                    <option value="pixiv" {% if origin_filter == "pixiv" %}selected{% endif %}>pixivのみ</option>
+                    <option value="kakuyomu" {% if origin_filter == "kakuyomu" %}selected{% endif %}>カクヨムのみ</option>
                 </select>
                 <label class="check-label"><input type="checkbox" id="favorites-only" name="favorites" value="1" {% if favorites_only %}checked{% endif %}> お気に入りのみ</label>
                 <label for="author-filter">著者名で絞り込み</label>
@@ -118,7 +121,7 @@
             {% for result in results %}
                 <article class="result-card" data-novel-id="{{ result.novel_id }}">
                     <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}&origin={{ origin_filter }}&author={{ author_filter | urlencode }}&favorites={{ 1 if favorites_only else 0 }}" target="_blank" rel="noopener">{{ result.title }}<span class="visually-hidden">（新しいタブで開く）</span></a></h2>
-                    <p class="meta">著者: {{ result.author }}</p>
+                    <p class="meta">著者: {{ result.author }} ／ サイト: {{ result.site }}</p>
                     {% if result.tags %}
                         <ul class="tags" aria-label="タグ">
                             {% for tag_name in result.tags %}
