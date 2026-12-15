@@ -133,7 +133,10 @@ def main():
                     )
                     if matched is not None:
                         matched_tag, excluded_tag_name = matched
+                        # 除外されても著者名やタグが残るよう、メタデータを先に保存する
+                        novel_service.update(novel.source_url, novel_metadata)
                         novel_service.exclude_novel(novel.id)
+                        session.commit()
                         logger.info(
                             f"({novel_index}/{len(novel_list)}) 小説 {novel.title} のタグ '{matched_tag}' が除外タグ '{excluded_tag_name}' と部分一致しました。"
                         )
@@ -147,13 +150,15 @@ def main():
                     )
 
                 if novel.last_posted_at.astimezone(LOCAL_TZ) >= novel_metadata.last_posted_at:
-                    # 更新なしを確認できた時点でチェック済みとして記録する
-                    novel.last_checked_at = datetime.now(LOCAL_TZ)
-                    session.commit()
-                    logger.info(
-                        f"({novel_index}/{len(novel_list)}) {novel.title}は未更新のためスキップします。"
-                    )
-                    continue
+                    # 章がまだ無い小説（除外後に復元されたものなど）は未更新でも本文取得に進む
+                    if chapter_service.get_novel_by_id(novel.id):
+                        # 更新なしを確認できた時点でチェック済みとして記録する
+                        novel.last_checked_at = datetime.now(LOCAL_TZ)
+                        session.commit()
+                        logger.info(
+                            f"({novel_index}/{len(novel_list)}) {novel.title}は未更新のためスキップします。"
+                        )
+                        continue
                 novel_service.update(novel.source_url, novel_metadata)
                 logger.info(
                     f"({novel_index}/{len(novel_list)}) 小説 {novel.title} のメタデータを更新しました。"
