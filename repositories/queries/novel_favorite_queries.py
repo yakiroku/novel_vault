@@ -99,10 +99,8 @@ class NovelFavoriteQueries:
         """章をお気に入り登録した著者と、その件数（章単位）を返す"""
         rows = self.session.execute(
             select(NovelModel.author, func.count(ChapterFavoriteModel.id))
-            .join(
-                ChapterFavoriteModel,
-                ChapterFavoriteModel.chapter_id == ChapterModel.id,
-            )
+            .select_from(ChapterFavoriteModel)
+            .join(ChapterModel, ChapterModel.id == ChapterFavoriteModel.chapter_id)
             .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
             .filter(NovelModel.author != "")
             .group_by(NovelModel.author)
@@ -120,11 +118,9 @@ class NovelFavoriteQueries:
                 NovelModel.author,
                 func.count(distinct(NovelModel.id)),
             )
-            .join(ChapterModel, ChapterModel.novel_id == NovelModel.id)
-            .join(
-                ChapterFavoriteModel,
-                ChapterFavoriteModel.chapter_id == ChapterModel.id,
-            )
+            .select_from(ChapterFavoriteModel)
+            .join(ChapterModel, ChapterModel.id == ChapterFavoriteModel.chapter_id)
+            .join(NovelModel, NovelModel.id == ChapterModel.novel_id)
             .filter(NovelModel.author != "")
             .group_by(NovelModel.author)
             .order_by(
