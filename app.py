@@ -269,6 +269,7 @@ def search():
     history_searched = False
     stale_duplicate_ids: list[int] = []
     favorite_tag_suggestions: list[tuple[str, int]] = []
+    favorite_authors: list[tuple[str, int]] = []
 
     with DBSessionManager.session() as session:
         results_per_page = _results_per_page(session)
@@ -294,6 +295,11 @@ def search():
             .order_by(desc(func.count(NovelTagModel.novel_id)), asc(TagModel.name))
             .limit(20)
         ).scalars().all()
+
+        if not novel_id_filter:
+            favorite_authors = (
+                NovelFavoriteService(session).list_chapter_favorite_authors_with_counts()
+            )
 
         if keyword:
             # キーワードが一致する章IDを集める。
@@ -874,6 +880,7 @@ def search():
         novel_is_local=novel_is_local,
         match_mode=match_mode,
         favorite_tag_suggestions=favorite_tag_suggestions,
+        favorite_authors=favorite_authors,
         origin_filter=origin_filter,
         author_filter=author_filter,
         favorites_only=favorites_only,

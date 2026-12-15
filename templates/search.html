@@ -50,6 +50,9 @@
                 </select>
             </div>
             <button class="search-submit" type="submit">検索</button>
+            {% if not novel_id %}
+            <button type="button" class="clear-search-button" id="clear-search-conditions">条件をクリア</button>
+            {% endif %}
         </div>
         <div class="frequent-keywords" id="frequent-keywords" hidden>
             <span class="targets-label" id="frequent-keywords-label">よく使うキーワード</span>
@@ -112,6 +115,17 @@
         </details>
     </form>
     </search>
+
+    {% if favorite_authors and not novel_id %}
+    <div class="favorite-tags-filter">
+        <span class="targets-label" id="search-favorite-authors-label">お気に入り著者</span>
+        <ul class="chips" aria-labelledby="search-favorite-authors-label">
+            {% for author_name, count in favorite_authors %}
+                <li><a class="chip{% if author_filter == author_name %} chip-active{% endif %}" href="/?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}&origin={{ origin_filter }}&author={% if author_filter != author_name %}{{ author_name | urlencode }}{% endif %}&favorites={{ 1 if favorites_only else 0 }}">{{ author_name }} ({{ count }})</a></li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
 
     {% set base_url = ("/search?novel_id=" ~ novel_id ~ "&") if novel_id else "?" %}
     {% if results %}
@@ -719,6 +733,28 @@
                 radio.closest("form")?.requestSubmit();
             });
         });
+        // 検索条件を初期状態に戻す（ラジオの自動送信は発生させない）
+        const clearSearchConditions = () => {
+            const qInput = document.getElementById("q");
+            if (qInput) qInput.value = "";
+            const tagsInput = document.getElementById("tags");
+            if (tagsInput) tagsInput.value = "";
+            const authorInput = document.getElementById("author-filter");
+            if (authorInput) authorInput.value = "";
+            const sortSelect = document.getElementById("sort");
+            if (sortSelect) sortSelect.value = "desc";
+            const matchSelect = document.getElementById("match-mode");
+            if (matchSelect) matchSelect.value = "and";
+            document.querySelectorAll('input[name="targets"]').forEach((checkbox) => {
+                checkbox.checked = checkbox.value === "body";
+            });
+            const allOrigin = document.querySelector('input[name="origin"][value="all"]');
+            if (allOrigin) allOrigin.checked = true;
+            const favoritesOnly = document.getElementById("favorites-only");
+            if (favoritesOnly) favoritesOnly.checked = false;
+            qInput?.focus();
+        };
+        document.getElementById("clear-search-conditions")?.addEventListener("click", clearSearchConditions);
         renderFrequentKeywords();
     </script>
 </body>
