@@ -54,6 +54,25 @@ def test_upsert_inserts_new_chapter_with_paragraphs(db_session):
     assert any("最初の文です" in text for text in _paragraph_texts(db_session, chapter.id))
 
 
+def test_upsert_long_text_without_separators_is_split(db_session):
+    _setup_novel(db_session)
+    service = ChapterService(db_session)
+    long_text = "word " * 20000
+
+    service.upsert(
+        novel_id=1,
+        chapter=Chapter(title="第1話", source_url=CHAPTER_URL, posted_at=POSTED_AT),
+        chapter_content=ChapterContent(content=long_text),
+    )
+    db_session.commit()
+
+    chapter = db_session.query(ChapterModel).filter_by(source_url=CHAPTER_URL).one()
+    texts = _paragraph_texts(db_session, chapter.id)
+    assert len(texts) > 1
+    assert all(len(text) <= 500 for text in texts)
+    assert "".join(texts) == long_text
+
+
 def test_upsert_existing_chapter_keeps_history_and_replaces_paragraphs(db_session):
     _setup_novel(db_session)
     service = ChapterService(db_session)
