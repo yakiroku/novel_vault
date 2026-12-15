@@ -669,6 +669,62 @@ mark {
     border-radius: 2px;
 }
 
+/* 章ページ右端のキーワード一致箇所レール */
+.keyword-rail {
+    position: fixed;
+    top: 0;
+    right: 8px;
+    inline-size: 28px;
+    block-size: 100dvh;
+    z-index: 60;
+    pointer-events: none;
+}
+
+.keyword-rail::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 13px;
+    inline-size: 2px;
+    background: var(--border-light);
+    opacity: 0.7;
+}
+
+.keyword-tick {
+    position: absolute;
+    right: 0;
+    inline-size: 28px;
+    block-size: 24px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    transform: translateY(-50%);
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.keyword-tick::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    top: 50%;
+    block-size: 3px;
+    margin-block-start: -1.5px;
+    border-radius: 2px;
+    background: #f59e0b;
+}
+
+.keyword-tick:hover::before {
+    background: #d97706;
+}
+
+.keyword-tick:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
 .snippets p {
     margin: 0;
 }
