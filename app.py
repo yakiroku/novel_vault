@@ -1108,6 +1108,7 @@ def favorites():
                 search_terms, match_mode, favorite_tags_filter, sort_order, page, per_page, author_filter
             )
             all_favorite_tags = service.list_chapter_tags_with_novel_counts()
+            favorite_authors = service.list_novel_favorite_authors_with_counts()
         else:
             results, total_results = service.list_chapter_favorites(
                 search_terms,
@@ -1120,6 +1121,7 @@ def favorites():
                 author_filter,
             )
             all_favorite_tags = service.list_chapter_tags_with_counts()
+            favorite_authors = service.list_chapter_favorite_authors_with_counts()
 
     total_pages = ceil(total_results / per_page) if total_results else 0
     page_numbers, page_start, page_end = _pagination(
@@ -1142,6 +1144,7 @@ def favorites():
         tab=tab,
         novel_id_filter=novel_id_filter,
         author_filter=author_filter,
+        favorite_authors=favorite_authors,
     )
 
 def _split_display_paragraphs(text: str) -> list[str]:

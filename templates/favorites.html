@@ -76,6 +76,18 @@
         </ul>
     </div>
 
+    {% if favorite_authors %}
+    <div class="favorite-tags-filter">
+        <span class="targets-label" id="favorite-authors-label">著者名</span>
+        <ul class="chips" aria-labelledby="favorite-authors-label">
+            {% for author_name, count in favorite_authors %}
+                <li><button type="button" class="chip favorite-author-chip{% if author_filter == author_name %} chip-active{% endif %}" data-author="{{ author_name }}" aria-pressed="{{ 'true' if author_filter == author_name else 'false' }}">{{ author_name }} ({{ count }})</button></li>
+            {% endfor %}
+        </ul>
+        <p class="hint">クリックすると上の著者名欄に入ります。</p>
+    </div>
+    {% endif %}
+
     {% if total_results %}
         <p class="total">全{{ total_results }}件中 {{ page_start }}〜{{ page_end }}件</p>
         {% if tab == "works" %}
@@ -231,6 +243,22 @@
 
         document.getElementById("favorite-tag-cancel").addEventListener("click", () => {
             dialog.close();
+        });
+
+        // 著者名チップは著者名欄への入力だけを行い、検索はフォーム送信で行う
+        document.querySelectorAll(".favorite-author-chip").forEach((chip) => {
+            chip.addEventListener("click", () => {
+                const input = document.getElementById("author-filter");
+                if (!input) return;
+                const author = chip.dataset.author || "";
+                const isActive = input.value === author;
+                input.value = isActive ? "" : author;
+                document.querySelectorAll(".favorite-author-chip").forEach((other) => {
+                    const on = !isActive && other === chip;
+                    other.classList.toggle("chip-active", on);
+                    other.setAttribute("aria-pressed", String(on));
+                });
+            });
         });
 
         document.querySelectorAll(".fav-tag-suggest").forEach((chip) => {

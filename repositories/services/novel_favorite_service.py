@@ -44,6 +44,12 @@ class NovelFavoriteService:
     def list_chapter_tags_with_novel_counts(self) -> list[tuple[str, int]]:
         return self.query.list_chapter_tags_with_novel_counts()
 
+    def list_chapter_favorite_authors_with_counts(self) -> list[tuple[str, int]]:
+        return self.query.list_chapter_favorite_authors_with_counts()
+
+    def list_novel_favorite_authors_with_counts(self) -> list[tuple[str, int]]:
+        return self.query.list_novel_favorite_authors_with_counts()
+
     def list_chapter_favorites(
         self,
         terms: list[str],
