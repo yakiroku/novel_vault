@@ -54,6 +54,8 @@ def test_has_simplified_chinese_only_char():
     assert not has_simplified_chinese_only_char("黄金魔狼")
     assert not has_simplified_chinese_only_char("調教の記録")
     assert not has_simplified_chinese_only_char("銀の鍵の物語")
+    # 日本語でも使う文字（争い・候補者・専属）は判定しない
+    assert not has_simplified_chinese_only_char("候補者争いと専属契約")
 
 
 def test_is_duplicate_work_rejects_different_author_or_title():
