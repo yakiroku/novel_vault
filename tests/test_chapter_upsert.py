@@ -57,7 +57,7 @@ def test_upsert_inserts_new_chapter_with_paragraphs(db_session):
 def test_upsert_long_text_without_separators_is_split(db_session):
     _setup_novel(db_session)
     service = ChapterService(db_session)
-    long_text = "word " * 20000
+    long_text = "a" * 100000
 
     service.upsert(
         novel_id=1,
@@ -70,7 +70,7 @@ def test_upsert_long_text_without_separators_is_split(db_session):
     texts = _paragraph_texts(db_session, chapter.id)
     assert len(texts) > 1
     assert all(len(text) <= 500 for text in texts)
-    assert "".join(texts).split() == long_text.split()
+    assert "".join(texts) == long_text
 
 
 def test_upsert_existing_chapter_keeps_history_and_replaces_paragraphs(db_session):
