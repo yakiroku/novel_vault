@@ -140,8 +140,38 @@
             }
         });
 
-        // 検索結果から開いた場合は最初の一致箇所へスクロールする
-        document.querySelector(".novel-body mark.keyword-hit")?.scrollIntoView({ block: "center" });
+        // 検索結果から開いた場合は最初の一致箇所へスクロールし、右端に一致箇所の目印を並べる
+        const keywordHits = [...document.querySelectorAll(".novel-body mark.keyword-hit")];
+        const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const scrollToHit = (hit) => {
+            hit.scrollIntoView({ block: "center", behavior: prefersReducedMotion ? "auto" : "smooth" });
+        };
+        const buildKeywordRail = () => {
+            document.querySelector(".keyword-rail")?.remove();
+            if (keywordHits.length === 0) return;
+            const rail = document.createElement("nav");
+            rail.className = "keyword-rail";
+            rail.setAttribute("aria-label", "キーワードの一致箇所");
+            const documentHeight = Math.max(document.documentElement.scrollHeight, 1);
+            keywordHits.forEach((hit, index) => {
+                const tick = document.createElement("button");
+                tick.type = "button";
+                tick.className = "keyword-tick";
+                const top = hit.getBoundingClientRect().top + window.scrollY;
+                tick.style.top = `${(top / documentHeight) * 100}%`;
+                tick.setAttribute("aria-label", `${index + 1}件目の一致箇所へ移動`);
+                tick.addEventListener("click", () => scrollToHit(hit));
+                rail.append(tick);
+            });
+            document.body.append(rail);
+        };
+        buildKeywordRail();
+        window.addEventListener("resize", buildKeywordRail);
+        document.getElementById("reader-font")?.addEventListener("change", () => requestAnimationFrame(buildKeywordRail));
+        document.querySelectorAll(".size-buttons button").forEach((button) => {
+            button.addEventListener("click", () => requestAnimationFrame(buildKeywordRail));
+        });
+        keywordHits[0]?.scrollIntoView({ block: "center" });
     </script>
 </body>
 </html>

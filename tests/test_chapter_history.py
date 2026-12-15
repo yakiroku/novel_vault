@@ -106,7 +106,12 @@ def test_chapter_page_shows_favorite_button(monkeypatch, db_session):
 
 def test_chapter_page_highlights_keyword_and_scrolls(monkeypatch, db_session):
     _seed(db_session)
-    db_session.add(ParagraphModel(chapter_id=1, content="ここに銀の鍵があります。"))
+    db_session.add_all(
+        [
+            ParagraphModel(chapter_id=1, content="ここに銀の鍵があります。"),
+            ParagraphModel(chapter_id=1, content="後半にも銀の鍵が現れます。"),
+        ]
+    )
     db_session.commit()
     _use_synthetic_db(monkeypatch, db_session)
     from app import app
@@ -118,6 +123,11 @@ def test_chapter_page_highlights_keyword_and_scrolls(monkeypatch, db_session):
     assert response.status_code == 200
     assert '<mark class="keyword-hit">銀の鍵</mark>'.encode() in response.data
     assert b"scrollIntoView" in response.data
+    # 右端に一致箇所の目印（レール）を出す
+    assert b"keyword-rail" in response.data
+    assert b"keyword-tick" in response.data
+    assert "件目の一致箇所へ移動".encode() in response.data
+    assert response.data.count('<mark class="keyword-hit">'.encode()) >= 2
 
 
 def test_chapter_page_shows_deleted_novel_badge(monkeypatch, db_session):
