@@ -86,8 +86,8 @@ def test_search_and_mode_requires_all_terms(monkeypatch, db_session):
     assert "合成小説B".encode() not in response.data
     assert "合成小説C".encode() not in response.data
     # 別段落の両語がスニペットとしてハイライト表示される
-    assert "<mark>銀の鍵</mark>".encode() in response.data
-    assert "<mark>赤い扉</mark>".encode() in response.data
+    assert '<mark class="keyword-hit">銀の鍵</mark>'.encode() in response.data
+    assert '<mark class="keyword-hit">赤い扉</mark>'.encode() in response.data
 
 
 def test_search_or_mode_matches_any_term(monkeypatch, db_session):

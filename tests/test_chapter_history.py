@@ -104,6 +104,22 @@ def test_chapter_page_shows_favorite_button(monkeypatch, db_session):
     assert "★ お気に入り".encode() in response.data
 
 
+def test_chapter_page_highlights_keyword_and_scrolls(monkeypatch, db_session):
+    _seed(db_session)
+    db_session.add(ParagraphModel(chapter_id=1, content="ここに銀の鍵があります。"))
+    db_session.commit()
+    _use_synthetic_db(monkeypatch, db_session)
+    from app import app
+
+    without_query = app.test_client().get("/chapter/1")
+    assert '<mark class="keyword-hit">'.encode() not in without_query.data
+
+    response = app.test_client().get("/chapter/1", query_string={"q": "銀の鍵"})
+    assert response.status_code == 200
+    assert '<mark class="keyword-hit">銀の鍵</mark>'.encode() in response.data
+    assert b"scrollIntoView" in response.data
+
+
 def test_chapter_page_shows_deleted_novel_badge(monkeypatch, db_session):
     _seed(db_session)
     _use_synthetic_db(monkeypatch, db_session)

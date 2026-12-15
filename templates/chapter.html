@@ -139,6 +139,9 @@
                 window.history.back();
             }
         });
+
+        // 検索結果から開いた場合は最初の一致箇所へスクロールする
+        document.querySelector(".novel-body mark.keyword-hit")?.scrollIntoView({ block: "center" });
     </script>
 </body>
 </html>

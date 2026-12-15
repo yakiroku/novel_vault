@@ -198,6 +198,12 @@ def test_origin_pixiv_only_and_site_shown(monkeypatch, db_session):
     # トグルを切り替えた時点で検索が送信される
     assert b"'.origin-toggle input[name=\"origin\"]'" in response.data
     assert b"requestSubmit" in response.data
+    # 著者名は新しいウィンドウで著者絞り込み検索を開くリンクになる
+    assert "著者名で絞り込む: 著者乙".encode() in response.data
+    assert b"author=%E8%91%97%E8%80%85%E4%B9%99" in response.data
+    # キーワードなど他の検索条件も維持される
+    assert b"/?q=%E9%8A%80%E3%81%AE%E9%8D%B5" in response.data
+    assert b"&origin=pixiv&author=" in response.data
 
 
 def test_origin_nocturne_and_kakuyomu_only(monkeypatch, db_session):
@@ -220,3 +226,26 @@ def test_origin_nocturne_and_kakuyomu_only(monkeypatch, db_session):
     kakuyomu = _search(monkeypatch, db_session, q="銀の鍵", origin="kakuyomu")
     assert "カクヨム小説C".encode() in kakuyomu.data
     assert "Web小説A".encode() not in kakuyomu.data
+
+
+def test_many_tags_collapsed_after_five(monkeypatch, db_session):
+    _seed(db_session)
+    tag_names = [f"合成タグ{i}" for i in range(1, 8)]
+    db_session.add_all(TagModel(id=i + 1, name=name) for i, name in enumerate(tag_names))
+    db_session.add_all(
+        NovelTagModel(novel_id=1, tag_id=i + 1) for i in range(len(tag_names))
+    )
+    db_session.commit()
+    response = _search(monkeypatch, db_session, q="銀の鍵")
+    data = response.data
+    # タグは先頭5件だけを通常表示し、残りは折りたたむ（結果カード内を確認する）
+    card_start = data.index(b'data-novel-id="1"')
+    card = data[card_start:data.index(b"</article>", card_start)]
+    assert b'class="tag-overflow"' in card
+    assert "ほか2件のタグ".encode() in card
+    overflow_index = card.index(b'class="tag-overflow"')
+    assert "合成タグ5".encode() in card[:overflow_index]
+    assert "合成タグ6".encode() not in card[:overflow_index]
+    assert "合成タグ7".encode() in card[overflow_index:]
+    # 章リンクにはキーワードが引き継がれる
+    assert b"/chapter/1?q=" in data
