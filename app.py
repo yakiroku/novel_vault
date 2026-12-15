@@ -82,7 +82,7 @@ def _highlight(text: str, keyword: str | list[str]) -> Markup | str:
     last = 0
     for match in pattern.finditer(text):
         parts.append(str(escape(text[last : match.start()])))
-        parts.append(f"<mark>{escape(match.group())}</mark>")
+        parts.append(f'<mark class="keyword-hit">{escape(match.group())}</mark>')
         last = match.end()
     parts.append(str(escape(text[last:])))
     return Markup("".join(parts))
@@ -1179,6 +1179,16 @@ def show_chapter(id):
             if chapter is not None and chapter.paragraphs is not None
             else []
         )
+        # 検索結果から開いた場合はキーワードに一致した箇所を目立たせる
+        keyword_query = request.values.get("q", "").strip()
+        if keyword_query and paragraphs:
+            keyword_variants = [
+                variant
+                for term in keyword_query.split()[:4]
+                for variant in term_variants(term)
+            ]
+            if keyword_variants:
+                paragraphs = [_highlight(p, keyword_variants) for p in paragraphs]
 
         histories = []
         novel_deleted = False

@@ -139,15 +139,25 @@
             {% for result in results %}
                 <article class="result-card" data-novel-id="{{ result.novel_id }}">
                     <h2><a href="/search?novel_id={{ result.novel_id }}&q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}&origin={{ origin_filter }}&author={{ author_filter | urlencode }}&favorites={{ 1 if favorites_only else 0 }}" target="_blank" rel="noopener">{{ result.title }}<span class="visually-hidden">（新しいタブで開く）</span></a></h2>
-                    <p class="meta">著者: {{ result.author }} ／ サイト: {{ result.site }}</p>
+                    <p class="meta">著者: {% if result.author %}<a href="/?q={{ keyword | urlencode }}&tags={{ tags | urlencode }}{% for t in selected_targets %}&targets={{ t }}{% endfor %}&sort={{ sort_order }}&match={{ match_mode }}&origin={{ origin_filter }}&author={{ result.author | urlencode }}&favorites={{ 1 if favorites_only else 0 }}" target="_blank" rel="noopener" aria-label="著者名で絞り込む: {{ result.author }}">{{ result.author }}</a>{% else %}{{ result.author }}{% endif %} ／ サイト: {{ result.site }}</p>
                     {% if result.tags %}
                         <ul class="tags" aria-label="タグ">
-                            {% for tag_name in result.tags %}
+                            {% for tag_name in result.tags[:5] %}
                                 <li class="tag">{{ tag_name }}</li>
                             {% endfor %}
                         </ul>
+                        {% if result.tags|length > 5 %}
+                            <details class="tag-overflow">
+                                <summary>ほか{{ result.tags|length - 5 }}件のタグ</summary>
+                                <ul class="tags" aria-label="残りのタグ">
+                                    {% for tag_name in result.tags[5:] %}
+                                        <li class="tag">{{ tag_name }}</li>
+                                    {% endfor %}
+                                </ul>
+                            </details>
+                        {% endif %}
                     {% endif %}
-                    <h3><a href="/chapter/{{ result.id }}">{{ result.chapter }}</a></h3>
+                    <h3><a href="/chapter/{{ result.id }}{% if keyword %}?q={{ keyword | urlencode }}{% endif %}">{{ result.chapter }}</a></h3>
                     <ul class="snippets">
                         {% for paragraph in result.paragraphs[:3] %}
                             <li><p>{{ paragraph.content }}</p></li>
@@ -165,7 +175,7 @@
                     {% endif %}
                     <p class="posted-at">投稿日: {{ result.posted_at }}</p>
                     <footer class="result-actions">
-                        <p><a class="chapter-link-button" href="/chapter/{{ result.id }}">保存された本文を読む</a></p>
+                        <p><a class="chapter-link-button" href="/chapter/{{ result.id }}{% if keyword %}?q={{ keyword | urlencode }}{% endif %}">保存された本文を読む</a></p>
                         <form class="favorite-form" action="/novel_favorites/toggle" method="post">
                             <input type="hidden" name="chapter_id" value="{{ result.id }}">
                             <button class="favorite-button{% if result.is_favorite %} favorite-active{% endif %}" type="submit" aria-pressed="{{ 'true' if result.is_favorite else 'false' }}" aria-label="{{ result.title }} {{ result.chapter }}をお気に入り">{{ '★ お気に入り' if result.is_favorite else '☆ お気に入り' }}</button>
