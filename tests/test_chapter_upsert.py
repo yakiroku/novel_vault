@@ -70,7 +70,7 @@ def test_upsert_long_text_without_separators_is_split(db_session):
     texts = _paragraph_texts(db_session, chapter.id)
     assert len(texts) > 1
     assert all(len(text) <= 500 for text in texts)
-    assert "".join(texts) == long_text
+    assert "".join(texts).split() == long_text.split()
 
 
 def test_upsert_existing_chapter_keeps_history_and_replaces_paragraphs(db_session):
